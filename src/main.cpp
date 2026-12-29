@@ -18,6 +18,12 @@ int main(int argc, char** argv) {
             std::string_view arg = argv[i];
             if (arg == "--headless")
                 opt.headless = true;
+#ifdef DAVE_SDL
+            else if (arg == "--interpolate")
+                opt.interpolate = true;
+            else if (arg == "--hd-dir" && i + 1 < argc)
+                opt.hd_dir = fs::u8path(argv[++i]);
+#endif
             else if (arg == "--data-dir" && i + 1 < argc)
                 opt.data = fs::u8path(argv[++i]);
             else if (arg == "--dump-frame" && i + 1 < argc)
@@ -34,7 +40,11 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("Expected cga, ega or vga");
             } else {
                 std::puts("dave_engine [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
-                          "[--dump-frame FILE]");
+                          "[--dump-frame FILE]"
+#ifdef DAVE_SDL
+                          " [--interpolate] [--hd-dir DIR]"
+#endif
+                );
                 return arg == "--help" ? 0 : 2;
             }
         }

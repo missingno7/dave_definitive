@@ -1,0 +1,128 @@
+#include "scene.hpp"
+#include <stdexcept>
+
+namespace {
+uint64_t key(unsigned mode, int id, int mask = -1) {
+    return (uint64_t(mask + 1) << 32) | (uint64_t(mode) << 16) | uint16_t(id);
+}
+} // namespace
+
+void GameScene::publish(const Session& s) {
+    const auto& g = s.state;
+    const auto& p = s.screen;
+    const auto& seq = g.seq;
+    const int previous = column_;
+    bool change = false, cut = !ready_;
+    for (unsigned i = 0; i < s.out.n_draws; i++) {
+        const auto& c = s.out.draws[i];
+        if (c.op == DRAW_SET_VIDEO_MODE) {
+            column_ = -1;
+            cut = true;
+        } else if (c.op == DRAW_LEVEL_VIEW) {
+            cut |= level_ != c.a || column_ < 0 || std::abs(column_ - c.b) > 1;
+            column_ = c.b;
+            level_ = c.a;
+            for (int y = 0; y < LEVEL_ROWS; y++)
+                for (int x = 0; x < VIEW_COLUMNS; x++)
+                    tiles_[y][column_ + x] = uint8_t(s.out.views[c.c][y][x]);
+            change = true;
+        } else if (c.op == DRAW_TILE && column_ >= 0 && unsigned(c.a) < VIEW_COLUMNS &&
+                   unsigned(c.b) < LEVEL_ROWS) {
+            tiles_[c.b][column_ + c.a] = uint8_t(c.c);
+            change = true;
+        }
+    }
+    ready_ = column_ >= 0 && level_ == g.level.index && (g.mode == MODE_PLAY || g.mode == MODE_DEMO) &&
+             !seq.menu.pc && !seq.panel.pc && !seq.complete.pc && !seq.warp.pc && !seq.ending.pc &&
+             !seq.high_score.pc && !seq.config.pc;
+    if (!ready_)
+        return;
+    if (cut)
+        ++epoch_;
+    if (change || cut) {
+        background_.clear();
+        // Keep the outgoing edge column while the camera crosses a tile.
+        const int from = cut ? column_ : previous;
+        for (int x = std::min(from, column_); x < std::max(from, column_) + VIEW_COLUMNS; x++)
+            for (int y = 0; y < LEVEL_ROWS; y++)
+                background_.push_back({{unsigned(100 + y * LEVEL_COLS + x), epoch_},
+                                       key(p.mode, tiles_[y][x]),
+                                       {16, 16},
+                                       {x * 16., (y + 1) * 16.}});
+    }
+    std::vector<def::VisualObject> objects;
+    auto add = [&](unsigned slot, int id, int x, int y, int mask = -1, bool spawned = false) {
+        auto size = present_size(&p, id);
+        if (!size.width || !size.height)
+            return;
+        auto& generation = generations_[slot];
+        const auto* last = motion_.current().find({slot, generation});
+        def::Point2 pos{double(x), double(y)};
+        if (cut || spawned || !last || !def::within_motion_distance(last->position, pos, 16))
+            ++generation;
+        objects.push_back({{slot, generation}, key(p.mode, id, mask), size, pos, {}, false});
+    };
+    if (p.player_visible)
+        add(1, p.player_image, p.player_x + column_ * 16, p.player_y, p.player_mask);
+    const int offset = g.level.scroll_x * 16;
+    for (int i = 0; i < MONSTER_COUNT; i++) {
+        const auto& m = g.monsters[i];
+        if (m.active == 1 && m.shown_frame >= 0)
+            add(2 + i, present_sprite_id(&p, SPRITE_MONSTER, (level_ - 2) * 4 + m.shown_frame), m.x + offset,
+                m.y);
+    }
+    for (int i = 0; i < SHOT_COUNT; i++) {
+        const auto& b = g.shots[i];
+        if (b.active != 1)
+            continue;
+        const bool player = b.kind == SHOT_KIND_DAVE;
+        const int set = player ? (b.dir == SHOT_LEFT ? SPRITE_SHOT_B0 : SPRITE_SHOT_B1)
+                               : (b.dir == SHOT_LEFT ? SPRITE_SHOT_LEFT : SPRITE_SHOT_RIGHT);
+        add(shots + i, present_sprite_id(&p, set, player ? 0 : b.frame), b.x + offset, b.y, -1,
+            s.out.spawned_shots & (1u << i));
+    }
+    for (int i = 0; i < EXPLOSION_COUNT; i++) {
+        const auto& e = g.explosions[i];
+        if (e.active == 1)
+            add(bursts + i, present_sprite_id(&p, SPRITE_EXPLOSION, e.frame), e.x + offset, e.y, -1,
+                s.out.spawned_explosions & (1u << i));
+    }
+    time_ = s.steps;
+    motion_.publish({epoch_, {column_ * 16., 0}, std::move(objects)}, double(time_), 1, [&](const auto& obj) {
+        if (obj.id.slot == 1) {
+            if (g.dave.state & DAVE_WALK)
+                return 3.;
+            if (g.dave.state & (DAVE_JUMP | DAVE_CLIMB))
+                return 2.;
+            return 1.;
+        }
+        if (obj.id.slot < shots)
+            return 5.;
+        return obj.id.slot < bursts ? 1. : 0.;
+    });
+}
+
+def::SceneSample GameScene::sample(double fraction, bool interpolate) const {
+    if (!ready_)
+        throw std::logic_error("No level scene");
+    const auto& now = motion_.current();
+    auto result = interpolate ? motion_.sample(double(time_) + def::sample_alpha(fraction))
+                              : def::sample_scene(now, now, 1);
+    result.objects.insert(result.objects.begin(), background_.begin(), background_.end());
+    return result;
+}
+
+def::Sprite GameScene::sprite(const Session& s, uint64_t asset) {
+    unsigned mode = uint16_t(asset >> 16), id = uint16_t(asset);
+    int mask = int(asset >> 32) - 1;
+    const auto& meta = s.screen.images.at(mode).at(id);
+    const auto& colors = s.screen.palettes[mode];
+    const auto* image = s.art().find(key(mode, id));
+    const auto* stencil = mask >= 0 ? s.art().find(key(mode, mask)) : nullptr;
+    if (!image || (mask >= 0 && !stencil))
+        throw std::runtime_error("Missing scene art");
+    auto palette = scene_palette(colors);
+    if (!stencil && meta.kind == DATA_IMAGE_SPRITE)
+        palette[0].a = 0;
+    return def::indexed_sprite(*image, meta.width, meta.height, palette, stencil);
+}

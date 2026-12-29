@@ -1,0 +1,53 @@
+"""Verify game-only Dave simulation against an existing DOS capture."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+FIELDS = ("game_state score lives level player_x player_y view_column dave_state game_over "
+          "has_gun got_trophy has_jetpack jetpack_fuel level_done death_timer input_dir dave_facing").split()
+KEYS = ["space", "right", "pageup", "left", "up"]
+
+
+def records(run, name):
+    return [json.loads(row) for row in (run / (name + ".jsonl")).read_text().splitlines()]
+
+
+def compare(exe, data, run):
+    summary = json.loads((run / "summary.json").read_text())
+    ticks, retraces, sounds = (records(run, name) for name in ("ticks", "retraces", "sounds"))
+    for name in ("DAVE.EXE",):
+        if hashlib.sha1((data / name).read_bytes()).hexdigest() != summary["files"][name]["sha1"]:
+            raise ValueError(f"{name} differs from the DOS capture")
+    if summary["video"] != "vga" or len(ticks) != summary["ticks"]:
+        raise ValueError("Expected a complete VGA level1_complete capture")
+    flags = [0] + [sum(1 << KEYS.index(k) for k in row["script_keys"]) for row in retraces]
+    with tempfile.TemporaryDirectory() as work:
+        trace = Path(work) / "trace"
+        subprocess.run([exe, str(data / "DAVE.EXE"), str(trace)],
+                       input="\n".join(map(str, flags)), text=True, check=True)
+        rows = [line.split() for line in trace.read_text().splitlines()]
+        state = [[int(v) for v in row[1:]] for row in rows if row[0] == "T"]
+        waits = [int(row[1]) for row in rows if row[0] == "R"]
+        audio = [[int(v) for v in row[1:]] for row in rows if row[0] == "S"]
+        errors = []
+        if waits[:-1] != [row["tick"] for row in retraces]:
+            errors.append("WaitVBL positions differ")
+        if audio != [[row["tick"], row["sound"]] for row in sounds]:
+            errors.append(f"sound event order differs ({len(audio)}/{len(sounds)})")
+        if len(state) != len(ticks):
+            errors.append(f"tick heads differ ({len(state)}/{len(ticks)})")
+        for i, (actual, expected) in enumerate(zip(state, ticks)):
+            for field, value in zip(FIELDS, actual[1:], strict=True):
+                if value != expected[field]:
+                    errors.append(f"tick {i + 1} {field} differs")
+                    break
+        if errors:
+            raise SystemExit("\n".join(errors[:12]))
+        print(f"Logic only: matched {len(state)} tick heads, {len(retraces)} waits, {len(sounds)} sounds")
+
+
+if __name__ == "__main__":
+    compare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))

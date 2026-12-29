@@ -1,5 +1,6 @@
 #include "session.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <definitive/settings_file.hpp>
 #include <stdexcept>
 
@@ -14,29 +15,40 @@ std::string resource(const fs::path& path) {
 const uint8_t* bytes(const std::string& data) { return reinterpret_cast<const uint8_t*>(data.data()); }
 } // namespace
 
-Assets::Assets(const fs::path& dir) {
+Assets::Assets(const fs::path& dir, const fs::path& path) {
+    constexpr auto size = sizeof(game::score_file);
+    if (!path.empty()) {
+        auto saved = def::read_text_file(path, size);
+        if (path != dir / "DSCORES.DAV" && saved.status != def::TextReadStatus::Missing &&
+            (saved.status != def::TextReadStatus::Loaded || saved.text.size() != size))
+            throw std::runtime_error("Cannot load saved scores safely. Check " + path.string());
+        if (saved.status == def::TextReadStatus::Missing && path != dir / "DSCORES.DAV")
+            saved = def::read_text_file(dir / "DSCORES.DAV", size);
+        if (saved.text.size() == size)
+            scores = std::move(saved.text);
+    }
     const auto exe = resource(dir / "DAVE.EXE"), ega = resource(dir / "EGADAVE.DAV");
     char error[1024]{};
     if (!data_load_all(bytes(exe), exe.size(), bytes(ega), ega.size(), &data, error, sizeof error))
         throw std::runtime_error(error);
 }
 
-Session::Session(const fs::path& dir, settings cfg, const fs::path& scores, bool render_pcm)
-    : assets(dir), logical(sound_create(&assets.data.presentation.sounds, rate), sound_destroy),
-      speaker(render_pcm ? sound_create(&assets.data.presentation.sounds, rate) : nullptr, sound_destroy),
-      config(cfg) {
-    if (!logical || (render_pcm && !speaker) ||
-        !present_init(&screen, &assets.data.presentation, &assets.data.constants,
-                      unsigned(cfg.video_mode - 1)))
+Session::Session(const fs::path& dir, settings cfg, const fs::path& path, bool render_pcm)
+    : Assets(dir, path),
+      Simulation(data.game, data.presentation.sounds, cfg, scores.empty() ? nullptr : bytes(scores)),
+      speaker(render_pcm ? sound_create(&data.presentation.sounds, rate) : nullptr, sound_destroy),
+      art_(import_art(data.presentation)) {
+    if ((render_pcm && !speaker) ||
+        !present_init(&screen, &data.presentation, &data.constants, unsigned(cfg.video_mode - 1), &art_))
         throw std::runtime_error("Native presentation initialization failed");
-    auto saved = def::read_text_file(scores, sizeof state.score_file);
-    if (scores != dir / "DSCORES.DAV" && saved.status != def::TextReadStatus::Missing &&
-        (saved.status != def::TextReadStatus::Loaded || saved.text.size() != sizeof state.score_file))
-        throw std::runtime_error("Cannot load saved scores safely. Check " + scores.string());
-    if (saved.status == def::TextReadStatus::Missing && scores != dir / "DSCORES.DAV")
-        saved = def::read_text_file(dir / "DSCORES.DAV", sizeof state.score_file);
-    game_init(&state, &assets.data.game,
-              saved.text.size() == sizeof state.score_file ? bytes(saved.text) : nullptr, &out);
+    // All indexed art now lives in the catalog. Keep the borrowed speaker bank alive.
+    const auto bank = data.presentation.sounds;
+    data.presentation.sounds = {};
+    data_presentation_free(&data.presentation);
+    data.presentation.sounds = bank;
+    std::free(data.unpacked_exe);
+    data.unpacked_exe = nullptr;
+    data.unpacked_exe_size = 0;
     consume();
 }
 
@@ -45,32 +57,17 @@ void Session::consume() {
     if (!present_frame(&screen, &out, &failed))
         throw std::runtime_error("Invalid draw " + std::to_string(failed) + " at retrace " +
                                  std::to_string(steps));
-    for (auto player : {logical.get(), speaker.get()}) {
-        if (!player)
-            continue;
-        sound_set_enabled(player, config.sound_enabled);
-        sound_apply(player, &out);
+    if (speaker) {
+        sound_set_enabled(speaker.get(), config.sound_enabled);
+        sound_apply(speaker.get(), &out);
     }
 }
 
 std::span<const int16_t> Session::step(frame_input input) {
     const double seconds = period(); // F2 can switch video mode inside this step.
-    input.settings = &config;
-    input.sound_busy = sound_busy(logical.get()) != 0;
-    game_step(&state, &assets.data.game, &input, &out);
-    // U-R5: DOS leaves the title counter uninitialized. The first six
-    // waits precede its first use. Seed only this initial title from the
-    // observed boot phase, leaving subsequent entries to the native core.
-    if (!steps && state.mode == MODE_TITLE && state.seq.attract.pc)
-        state.seq.attract.j = screen.mode == DATA_MODE_EGA ? 0 : 2;
-    const auto elapsed = out.retraces + out.idle_retraces;
-    steps += elapsed;
+    advance(input);
     consume();
-    if (!elapsed)
-        return {};
-    // WaitSound uses the unrounded headless timeline even with no audio device.
-    sound_advance(logical.get(), seconds);
-    if (!speaker)
+    if (!(out.retraces + out.idle_retraces) || !speaker)
         return {};
     fraction += rate * seconds;
     const auto frames = size_t(fraction);
@@ -80,14 +77,17 @@ std::span<const int16_t> Session::step(frame_input input) {
     return std::span(pcm).first(frames);
 }
 
-void Session::colors(std::span<def::Color> destination) const {
+std::array<def::Color, 256> scene_palette(const data_palette& source) {
     std::array<def::Color, 256> palette{};
-    const auto& source = *present_palette(&screen);
     for (size_t i = 0; i < palette.size(); ++i) {
         const auto& rgb = source.rgb[i];
         palette[i] = {rgb[0], rgb[1], rgb[2]};
     }
-    def::resolve_indexed(screen.pixels, palette, destination);
+    return palette;
+}
+
+void Session::colors(std::span<def::Color> destination) const {
+    def::resolve_indexed(screen.pixels, scene_palette(*present_palette(&screen)), destination);
 }
 
 void Session::finish(const Options& opt) const {

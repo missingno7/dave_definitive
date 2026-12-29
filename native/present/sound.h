@@ -1,0 +1,23 @@
+/* Native lowlevel.asm PC-speaker driver. The bank is borrowed and must outlive
+ * the player. Calls are serialised by the platform; there is no SDL or I/O here. */
+#ifndef DAVE_SOUND_H
+#define DAVE_SOUND_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "output.h"
+#include "data.h"
+
+struct sound_player;
+
+struct sound_player *sound_create(const struct data_soundbank *bank, int sample_rate);
+void sound_destroy(struct sound_player *sp);
+/* Ordered PlaySound ids and SOUND_STOP/PAUSE/RESUME/WAIT requests. WAIT runs
+ * one ISR immediately; the caller then polls sound_busy rather than blocking. */
+void sound_apply(struct sound_player *sp, const struct frame_output *out);
+size_t sound_render(struct sound_player *sp, int16_t *pcm, size_t frames);
+void sound_advance(struct sound_player *sp, double seconds);
+int sound_busy(const struct sound_player *sp);
+void sound_set_enabled(struct sound_player *sp, int enabled);
+
+#endif

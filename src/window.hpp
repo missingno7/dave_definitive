@@ -1,15 +1,17 @@
 #pragma once
 #include "input.hpp"
-#include "session.hpp"
+#include "scene.hpp"
 #include <ctime>
 #include <definitive/audio_queue.hpp>
 #include <definitive/menu.hpp>
 #include <definitive/sdl_audio_output.hpp>
+#include <definitive/sdl_bitmap.hpp>
 #include <definitive/sdl_gamepads.hpp>
 #include <definitive/sdl_host.hpp>
 #include <definitive/sdl_overlay.hpp>
 #include <definitive/sdl_paths.hpp>
 #include <definitive/sdl_pointer.hpp>
+#include <definitive/sdl_scene.hpp>
 #include <definitive/settings_file.hpp>
 
 extern "C" {
@@ -68,9 +70,13 @@ struct Window {
     def::QueueStats counts{};
     def::MenuCursor cursor{};
     def::Filter filter{};
-    std::array<def::Box, 5> rows{};
+    std::array<def::Box, 7> rows{};
     std::vector<def::Color> rgba = std::vector<def::Color>(PRESENT_PIXELS);
     std::unique_ptr<Session> session;
+    GameScene scene;
+    def::sdl::SceneRenderer sprites{display.renderer()};
+    bool interpolate{}, hd{};
+    std::array<fs::path, DATA_MODE_COUNT> packs{};
     Input controls;
     static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
     double elapsed{};
@@ -90,6 +96,23 @@ struct Window {
             settings_default(&cfg);
             cfg.control[1] = 0;
         }
+        auto hd_dir = opt.hd_dir.empty() ? def::sdl::directory(SDL_GetBasePath()) / "hd" : opt.hd_dir;
+        if (persist) {
+            auto flags = def::read_text_file(prefs / "presentation", 2).text;
+            if (flags.size() == 2) {
+                interpolate = flags[0] == '1';
+                hd = flags[1] == '1';
+            }
+        }
+        constexpr const char* modes[] = {"cga", "ega", "vga"};
+        for (unsigned i = 0; i < DATA_MODE_COUNT; i++) {
+            auto path = hd_dir / modes[i];
+            std::error_code ec;
+            if (fs::is_directory(path, ec))
+                packs[i] = std::move(path);
+        }
+        interpolate |= opt.interpolate;
+        hd |= !opt.hd_dir.empty();
         if (opt.video)
             cfg.video_mode = int16_t(opt.video);
         session = std::make_unique<Session>(opt.data, cfg, (persist ? prefs : opt.data) / "DSCORES.DAV",
@@ -119,6 +142,7 @@ struct Window {
         audio.pause(true);
     }
     bool fullscreen() const { return SDL_GetWindowFlags(display.window()) & SDL_WINDOW_FULLSCREEN; }
+    bool has_pack() const { return !packs[session->screen.mode].empty(); }
     void choose(int row, int by = 1) {
         switch (row) {
         case 0:
@@ -144,6 +168,20 @@ struct Window {
             controls.clear();
             break;
         case 4:
+        case 5:
+            if (row == 5 && !has_pack())
+                break;
+            if (row == 4)
+                interpolate = !interpolate;
+            else
+                hd = !hd;
+            if (persist &&
+                def::write_text_file_atomic(prefs / "presentation",
+                                            std::string(interpolate ? "1" : "0") + (hd ? "1" : "0"))
+                        .status != def::TextWriteStatus::Written)
+                SDL_Log("Cannot save presentation options");
+            break;
+        case 6:
             quit = true;
             break;
         }
@@ -188,6 +226,7 @@ struct Window {
             controls.clear();
             return;
         case AppEvent::reset:
+            sprites.invalidate();
             picture.invalidate();
             ui.invalidate();
             dirty = true;
@@ -258,6 +297,7 @@ struct Window {
             def::Measure timing(&stats, def::Phase::simulation);
             pcm = session->step(input);
         }
+        scene.publish(*session);
         pump(pcm);
         controls.consume(session->out);
         save();
@@ -267,15 +307,21 @@ struct Window {
     void options() {
         auto box = ui.safe();
         ui.fill(ui.output(), {0, 0, 0, 155});
-        int h = std::max(1, std::min(box.h / 9, box.w / 10)), w = 7 * h;
-        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 7 * h) / 2;
-        ui.fill({x, y, w, 7 * h}, {22, 28, 40, 248}, h / 4);
+        int h = std::max(1, std::min(box.h / 11, box.w / 10)), w = 7 * h;
+        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 9 * h) / 2;
+        ui.fill({x, y, w, 9 * h}, {22, 28, 40, 248}, h / 4);
         ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
-        std::array<std::string, 5> labels = {"Resume", "Filter   " + std::string(def::scaler(filter).name),
+        std::array<std::string, 7> labels = {"Resume",
+                                             "Filter   " + std::string(def::scaler(filter).name),
                                              !audio.available() ? "Audio unavailable"
                                              : muted            ? "Output   Muted"
                                                                 : "Output   On",
-                                             fullscreen() ? "Windowed" : "Fullscreen", "Quit"};
+                                             fullscreen() ? "Windowed" : "Fullscreen",
+                                             interpolate ? "Interpolation   On" : "Interpolation   Off",
+                                             !has_pack() ? "HD art   Not installed"
+                                             : hd        ? "HD art   On"
+                                                         : "HD art   Off",
+                                             "Quit"};
         for (int i = 0; i < int(rows.size()); ++i) {
             auto& row = rows[i];
             row = {x + h / 3, y + (i + 1) * h, w - 2 * (h / 3), h};
@@ -283,9 +329,47 @@ struct Window {
                 ui.fill(row, {43, 91, 139}, h / 8);
             ui.text(row, labels[i], h / 2, {249, 251, 255});
         }
-        ui.text({x, y + 6 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
+        ui.text({x, y + 8 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
     }
 
+    void render_level(def::Box r) {
+        auto ren = display.renderer();
+        auto sample = scene.sample(elapsed / session->period(), interpolate);
+        for (auto& obj : sample.objects) {
+            if (sprites.contains(obj.asset))
+                continue;
+            auto art = GameScene::sprite(*session, obj.asset);
+            sprites.bind(obj.asset, art);
+            if (!has_pack())
+                continue;
+            auto name = packs[session->screen.mode] / (std::to_string(uint16_t(obj.asset)) + ".bmp");
+            std::error_code ec;
+            if (!fs::is_regular_file(name, ec))
+                continue;
+            auto path = name.u8string();
+            auto bitmap = def::sdl::cutout_bitmap(reinterpret_cast<const char*>(path.c_str()), art.width,
+                                                  art.height, {255, 0, 255});
+            if (!sprites.replace(obj.asset, std::move(bitmap)))
+                SDL_Log("Invalid HD bitmap %s", reinterpret_cast<const char*>(path.c_str()));
+        }
+        // Keep the original status bars and clip the last tile row at line 166.
+        auto line = [&](int y) { return int(std::round(y * r.h / 200.)); };
+        auto hud = [&](int first, int end) {
+            auto* tex = picture.get();
+            SDL_FRect src{0, float(first * tex->h / 200), float(tex->w), float((end - first) * tex->h / 200)};
+            SDL_FRect dst{float(r.x), float(r.y + line(first)), float(r.w), float(line(end) - line(first))};
+            if (!SDL_RenderTexture(ren, tex, &src, &dst))
+                throw std::runtime_error(SDL_GetError());
+        };
+        hud(0, 16);
+        hud(166, 200);
+        SDL_Rect clip{r.x, r.y + line(16), r.w, line(166) - line(16)};
+        if (!SDL_SetRenderClipRect(ren, &clip))
+            throw std::runtime_error(SDL_GetError());
+        sprites.draw(sample, r, {320, 200}, filter, hd);
+        if (!SDL_SetRenderClipRect(ren, nullptr))
+            throw std::runtime_error(SDL_GetError());
+    }
     bool done() const { return quit || session->out.quit_requested || session->steps >= opt.frames; }
     void frame(uint64_t delta) {
         if (life.take_resume())
@@ -311,14 +395,17 @@ struct Window {
         auto r = def::fit_frame(area, 320, 240, 1.0, true);
         SDL_FRect dst{float(r.x), float(r.y), float(r.w), float(r.h)};
         auto ren = display.renderer();
-        if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren) ||
-            !SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
+        if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren))
+            throw std::runtime_error(SDL_GetError());
+        if ((interpolate || (hd && has_pack())) && scene.ready())
+            render_level(r);
+        else if (!SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
             throw std::runtime_error(SDL_GetError());
         if (menu)
             options();
         if (stats.overlay)
             ui.debug(stats);
-        if (!SDL_RenderPresent(ren))
+        if (!display.present())
             throw std::runtime_error(SDL_GetError());
     }
 };
