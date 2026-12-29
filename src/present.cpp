@@ -182,7 +182,13 @@ int present_init(present* p, const data_presentation* data, const data_constants
         p->constants = constants;
         p->mode = mode;
         for (unsigned m = 0; m < DATA_MODE_COUNT; ++m) {
-            p->palettes[m] = data->palettes[m];
+            // Only VGA carries raw 6-bit components. Match the reference PNG conversion.
+            for (size_t i = 0; i < p->palettes[m].size(); ++i) {
+                const auto& c = data->palettes[m].rgb[i];
+                p->palettes[m][i] = m == DATA_MODE_VGA
+                                        ? def::rgb6(c[0], c[1], c[2], def::Expansion::ScaleFloor)
+                                        : def::Color{c[0], c[1], c[2]};
+            }
             const data_image* list = nullptr;
             size_t count = 0;
             if (m == DATA_MODE_EGA) {
@@ -219,8 +225,6 @@ int present_init(present* p, const data_presentation* data, const data_constants
         return 0;
     }
 }
-
-const struct data_palette* present_palette(const struct present* p) { return &p->palettes[p->mode]; }
 
 static int tile(present* p, int col, int row, int id) {
     id = uint8_t(id);

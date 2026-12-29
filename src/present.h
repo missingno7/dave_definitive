@@ -1,11 +1,12 @@
 #pragma once
+#include "simulation.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <definitive/catalog.hpp>
+#include <definitive/palette.hpp>
 #include <definitive/scene.hpp>
 #include <vector>
-#include "simulation.hpp"
 #define PRESENT_WIDTH 320
 #define PRESENT_HEIGHT 200
 #define PRESENT_PIXELS (PRESENT_WIDTH * PRESENT_HEIGHT)
@@ -24,7 +25,7 @@ struct present_saved {
 struct present {
     const def::IndexedCatalog* catalog = nullptr;
     const data_constants* constants = nullptr;
-    std::array<data_palette, DATA_MODE_COUNT> palettes{};
+    std::array<def::Palette, DATA_MODE_COUNT> palettes{};
     std::array<std::vector<present_image_meta>, DATA_MODE_COUNT> images, pictures;
     unsigned mode = 0;
     uint8_t pixels[PRESENT_PIXELS]{};
@@ -38,7 +39,6 @@ struct present {
 def::IndexedCatalog import_art(const data_presentation& data);
 int present_init(present*, const data_presentation*, const data_constants*, unsigned,
                  const def::IndexedCatalog*);
-const data_palette* present_palette(const present*);
 int present_sprite_id(const present*, int, int);
 int present_apply(present*, const draw_cmd*, const frame_output*);
 int present_frame(present*, const frame_output*, unsigned*);

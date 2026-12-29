@@ -19,6 +19,8 @@ int main(int argc, char** argv) {
             if (arg == "--headless")
                 opt.headless = true;
 #ifdef DAVE_SDL
+            else if (arg == "--stereo")
+                opt.stereo = true;
             else if (arg == "--interpolate")
                 opt.interpolate = true;
             else if (arg == "--hd-dir" && i + 1 < argc)
@@ -42,7 +44,7 @@ int main(int argc, char** argv) {
                 std::puts("dave_engine [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
                           "[--dump-frame FILE]"
 #ifdef DAVE_SDL
-                          " [--interpolate] [--hd-dir DIR]"
+                          " [--stereo] [--interpolate] [--hd-dir DIR]"
 #endif
                 );
                 return arg == "--help" ? 0 : 2;

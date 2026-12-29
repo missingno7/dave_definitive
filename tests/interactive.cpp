@@ -77,6 +77,12 @@ int main(int argc, char** argv) {
     tap(SDL_SCANCODE_DOWN);
     tap(SDL_SCANCODE_RETURN);
     CHECK(w.hd && marker_visible());
+    CHECK(!w.spatial);
+    tap(SDL_SCANCODE_DOWN);
+    tap(SDL_SCANCODE_RETURN);
+    CHECK(w.spatial && w.audio.channels() == 2);
+    w.choose(2);
+    CHECK(!w.muted);
     w.frame(50000000);
     tap(SDL_SCANCODE_ESCAPE);
     w.frame(1000000000);

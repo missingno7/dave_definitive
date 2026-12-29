@@ -325,6 +325,6 @@ void wait_for_input(struct game *g, const struct world_io *io, struct frame_outp
         in = io->player(io->ctx, sequence_time(out));
     } while (in.dir == 8 && io->key_peek(io->ctx, sequence_time(out)) == 0);
     if ((g->dave.state & DAVE_FALL) == DAVE_FALL)
-        out_sound(out, 2);
+        out_sound_at(out, 2, g->dave.x + 6);
     s->pc = 0;
 }

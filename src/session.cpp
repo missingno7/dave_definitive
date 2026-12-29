@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <definitive/settings_file.hpp>
+#include <definitive/spatial.hpp>
 #include <stdexcept>
 
 namespace {
@@ -67,27 +68,31 @@ std::span<const int16_t> Session::step(frame_input input) {
     const double seconds = period(); // F2 can switch video mode inside this step.
     advance(input);
     consume();
+    produced = 0;
     if (!(out.retraces + out.idle_retraces) || !speaker)
         return {};
     fraction += rate * seconds;
     const auto frames = size_t(fraction);
     fraction -= double(frames);
-    if (frames > pcm.size() || sound_render(speaker.get(), pcm.data(), frames) != frames)
+    if (frames > pcm.size() ||
+        sound_render_located(speaker.get(), pcm.data(), sources.data(), frames) != frames)
         throw std::runtime_error("Invalid PCM block size");
-    return std::span(pcm).first(frames);
+    produced = frames;
+    return std::span(pcm).first(produced);
 }
 
-std::array<def::Color, 256> scene_palette(const data_palette& source) {
-    std::array<def::Color, 256> palette{};
-    for (size_t i = 0; i < palette.size(); ++i) {
-        const auto& rgb = source.rgb[i];
-        palette[i] = {rgb[0], rgb[1], rgb[2]};
-    }
-    return palette;
+std::span<const def::Stereo> Session::stereo(bool spatial) {
+    auto block = std::span(output).first(produced);
+    def::stereo_pcm(std::span(pcm).first(produced), block, [&](size_t i) {
+        const auto& source = sources[i];
+        return spatial && source.positioned ? def::screen_balance(source.x, 0, PRESENT_WIDTH)
+                                            : def::StereoBalance{};
+    });
+    return block;
 }
 
 void Session::colors(std::span<def::Color> destination) const {
-    def::resolve_indexed(screen.pixels, scene_palette(*present_palette(&screen)), destination);
+    def::resolve_indexed(screen.pixels, screen.palettes[screen.mode], destination);
 }
 
 void Session::finish(const Options& opt) const {

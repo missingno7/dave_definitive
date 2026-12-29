@@ -36,6 +36,20 @@ def compare(exe, data, run):
         waits = [int(row[1]) for row in rows if row[0] == "R"]
         sound = [list(map(int, row[1:])) for row in rows if row[0] == "S"]
         errors = []
+        palette = bytes(map(int, next(row[1:] for row in rows if row[0] == "P")))
+        snapshots = sorted(run.glob("tick*.png"))
+        for snapshot in snapshots:
+            png = snapshot.read_bytes()
+            offset = 8
+            while offset + 12 <= len(png):
+                size = int.from_bytes(png[offset:offset+4], "big")
+                if png[offset+4:offset+8] == b"PLTE":
+                    if palette != png[offset+8:offset+8+size]:
+                        errors.append(f"{snapshot.name}: display palette differs")
+                    break
+                offset += size + 12
+            else:
+                errors.append(f"{snapshot.name}: missing indexed palette")
         # Align top-level calls to absolute WaitVBL exits. Local sprite
         # tables have mode-dependent IDs, so compare coordinates for those.
         codes = {"DRAW_TILE": (1, 3), "DRAW_XOR_SPRITE": (2, 2), "DRAW_PIC": (20, 2),
@@ -82,7 +96,7 @@ def compare(exe, data, run):
         if errors:
             raise SystemExit(f"{len(errors)} mismatches\n" + "\n".join(errors[:12]))
         print(f"Matched {len(actual)} tick heads ({len(fields)} fields), {len(expected)-1} VGA frames, {len(commands)} ordered draws, "
-              f"{len(retraces)} waits, {len(sounds)} sound requests")
+              f"{len(retraces)} waits, {len(sounds)} sound requests, {len(snapshots)} PNG palettes")
 
 
 if __name__ == "__main__":

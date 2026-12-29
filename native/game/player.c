@@ -298,7 +298,7 @@ enum menu_request player_process_input(struct game *g, const struct resources *r
     if (g->buttons.jetpack_repeat == 0 && (d->state & DAVE_ALIVE)) {
         g->buttons.jetpack_repeat = 30;
         if (!(d->state & DAVE_JETPACK) && g->inv.has_jetpack > 0) {
-            out_sound(out, SND_JETPACK_ON);
+            out_sound_at(out, SND_JETPACK_ON, g->dave.x + 6);
             d->state = (uint16_t)((d->state & 0xE0) | DAVE_JETPACK);
             d->jet_facing = DIR_RIGHT;
             dave_set_pose(g, POSE_JET_RIGHT, d->anim_frame, out);
@@ -308,7 +308,7 @@ enum menu_request player_process_input(struct game *g, const struct resources *r
             }
         } else if ((d->state & DAVE_JETPACK) == DAVE_JETPACK) {
             d->state = (uint16_t)((d->state & 0xFE) | DAVE_FALL);
-            out_sound(out, SND_FALL);
+            out_sound_at(out, SND_FALL, g->dave.x + 6);
             consume_dir(d);
             dave_set_pose(g, POSE_FRONT, 0, out);
         }
@@ -342,17 +342,17 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         d->facing = DIR_LEFT;
         if (attr(g, r, -2, 0) == ATTR_SOLID) {
             consume_dir(d);
-            out_sound(out, SND_BUMP);
+            out_sound_at(out, SND_BUMP, g->dave.x + 6);
             break;
         }
         if (attr(g, r, 0, 0) == ATTR_DEADLY) {
             consume_dir(d);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
         if (attr(g, r, 2, 16) == ATTR_FREE && attr(g, r, 8, 16) == ATTR_FREE) {
-            out_sound(out, SND_FALL);
+            out_sound_at(out, SND_FALL, g->dave.x + 6);
             d->state = (uint16_t)((d->state & 0xFB) | DAVE_FALL);
             d->y = (int16_t)((d->y + 1) & 0xFF);    /* 8-bit y (U-G2) */
             d->x--;
@@ -360,7 +360,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         }
         if (attr(g, r, 2, 16) == ATTR_DEADLY) {
             consume_dir(d);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
@@ -371,7 +371,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         dave_set_pose(g, POSE_WALK_LEFT, d->anim_frame, out);
         d->x -= 2;
         SEQ_CALL(21, scroll_screen(g, out));
-        out_sound(out, SND_STEP);
+        out_sound_at(out, SND_STEP, g->dave.x + 6);
         s->moved++;
         d->input_dir = DIR_NONE;    /* quirk: prev_dir not updated (walking right does) */
         break;
@@ -384,17 +384,17 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         d->facing = DIR_RIGHT;
         if (attr(g, r, 15, 0) == ATTR_SOLID) {
             consume_dir(d);
-            out_sound(out, SND_BUMP);
+            out_sound_at(out, SND_BUMP, g->dave.x + 6);
             break;
         }
         if (attr(g, r, 13, 0) == ATTR_DEADLY) {
             consume_dir(d);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
         if (attr(g, r, 5, 16) == ATTR_FREE && attr(g, r, 11, 16) == ATTR_FREE) {
-            out_sound(out, SND_FALL);
+            out_sound_at(out, SND_FALL, g->dave.x + 6);
             d->state = (uint16_t)((d->state & 0xFB) | DAVE_FALL);
             d->y = (int16_t)((d->y + 1) & 0xFF);
             d->x++;
@@ -402,7 +402,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         }
         if (attr(g, r, 9, 16) == ATTR_DEADLY) {
             consume_dir(d);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
@@ -413,7 +413,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         dave_set_pose(g, POSE_WALK_RIGHT, d->anim_frame, out);
         d->x += 2;
         SEQ_CALL(22, scroll_screen(g, out));
-        out_sound(out, SND_STEP);
+        out_sound_at(out, SND_STEP, g->dave.x + 6);
         s->moved++;
         consume_dir(d);
         break;
@@ -429,7 +429,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
     case DIR_NE:
     case DIR_NW:
         d->jump_pos = 0;
-        out_sound(out, SND_JUMP);
+        out_sound_at(out, SND_JUMP, g->dave.x + 6);
         d->state = (uint16_t)((d->state & 0xFB) | DAVE_JUMP);
         if (d->input_dir == DIR_N) {
             if (d->facing == DIR_LEFT)
@@ -516,7 +516,7 @@ static void fall(struct game *g, const struct resources *r, struct frame_output 
     case ATTR_DEADLY:
         d->input_dir = DIR_NONE;
         out_sound(out, SOUND_STOP);
-        out_sound(out, SND_DEATH);
+        out_sound_at(out, SND_DEATH, g->dave.x + 6);
         kill_dave(g);
         break;
     }
@@ -549,7 +549,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
             break;
         if ((attr(g, r, -2, 2) | attr(g, r, 2, 13)) == ATTR_DEADLY) {
             out_sound(out, SOUND_STOP);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
         }
         dave_set_pose(g, POSE_JUMP_LEFT, 0, out);
@@ -568,7 +568,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
             break;
         if ((attr(g, r, 13, 2) | attr(g, r, 13, 13)) == ATTR_DEADLY) {
             out_sound(out, SOUND_STOP);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
         }
         dave_set_pose(g, POSE_JUMP_RIGHT, 0, out);
@@ -588,7 +588,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
         int hit = attr(g, r, 4, t + 15) | attr(g, r, 11, t + 15);
         if (hit == ATTR_DEADLY) {
             out_sound(out, SOUND_STOP);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
         }
         if (hit == ATTR_SOLID) {
@@ -606,7 +606,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
         int hit = attr(g, r, 4, t + 1) | attr(g, r, 9, t + 1);
         if (hit == ATTR_DEADLY) {
             out_sound(out, SOUND_STOP);
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
         }
         if (hit == ATTR_SOLID) {
@@ -639,7 +639,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
     case DIR_NE:
     case DIR_NW:                                /* jump off the ladder sideways */
         d->jump_pos = 0;
-        out_sound(out, SND_JUMP);
+        out_sound_at(out, SND_JUMP, g->dave.x + 6);
         d->state = (uint16_t)((d->state & 0xFD) | DAVE_JUMP);
         {
             s->right = d->input_dir == DIR_NE;
@@ -655,11 +655,11 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         if (climbable_at(g, r, 6, -2) == 1) {
             consume_dir(d);
             d->y -= 2;
-            out_sound(out, SND_STEP);
+            out_sound_at(out, SND_STEP, g->dave.x + 6);
             animate_climb(g, out);
         } else {                                /* top of the ladder: a jump */
             d->jump_pos = 0;
-            out_sound(out, SND_JUMP);
+            out_sound_at(out, SND_JUMP, g->dave.x + 6);
             d->state = (uint16_t)((d->state & 0xFD) | DAVE_JUMP);
             consume_dir(d);
             d->y -= 2;
@@ -669,9 +669,9 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
     case DIR_S:
         if (climbable_at(g, r, 6, 16) == 1) {
             consume_dir(d);
-            out_sound(out, SND_STEP);
+            out_sound_at(out, SND_STEP, g->dave.x + 6);
             d->y += 2;
-            out_sound(out, SND_STEP);           /* requested twice, as in the original */
+            out_sound_at(out, SND_STEP, g->dave.x + 6);           /* requested twice, as in the original */
             animate_climb(g, out);
             s->moved++;
         } else {
@@ -683,7 +683,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
             consume_dir(d);
             d->x -= 2;
             SEQ_CALL(22, scroll_screen(g, out));
-            out_sound(out, SND_STEP);
+            out_sound_at(out, SND_STEP, g->dave.x + 6);
             animate_climb(g, out);
             s->moved++;
         } else {
@@ -696,7 +696,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
             consume_dir(d);
             d->x += 2;
             SEQ_CALL(23, scroll_screen(g, out));
-            out_sound(out, SND_STEP);
+            out_sound_at(out, SND_STEP, g->dave.x + 6);
             animate_climb(g, out);
             s->moved++;
         } else {
@@ -723,7 +723,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
     s->moved = 0;
     int t;
 
-    out_sound(out, SND_JETPACK);
+    out_sound_at(out, SND_JETPACK, g->dave.x + 6);
     switch (d->input_dir) {
     case DIR_N:
     case DIR_NE:
@@ -735,7 +735,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
             break;
         }
         if (t == ATTR_DEADLY) {
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
@@ -751,7 +751,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
             break;
         }
         if (t == ATTR_DEADLY) {
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
@@ -770,7 +770,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
         if (t == ATTR_SOLID)
             break;
         if (t == ATTR_DEADLY) {
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
@@ -786,7 +786,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
         if (t == ATTR_SOLID)
             break;
         if (t == ATTR_DEADLY) {
-            out_sound(out, SND_DEATH);
+            out_sound_at(out, SND_DEATH, g->dave.x + 6);
             kill_dave(g);
             break;
         }
@@ -875,7 +875,7 @@ void player_update_jetpack(struct game *g, struct frame_output *out)
         d->state = (uint16_t)((d->state & 0xE0) | DAVE_FALL);
         g->inv.has_jetpack = 0;
         xor_sprite(out, 0, 0xAA, SPRITE_STATUS, 0);                              /* jetpack icon */
-        out_sound(out, SND_FALL);
+        out_sound_at(out, SND_FALL, g->dave.x + 6);
         consume_dir(d);
         dave_set_pose(g, POSE_FRONT, 0, out);
     }

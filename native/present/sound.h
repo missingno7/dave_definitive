@@ -16,6 +16,9 @@ void sound_destroy(struct sound_player *sp);
  * one ISR immediately; the caller then polls sound_busy rather than blocking. */
 void sound_apply(struct sound_player *sp, const struct frame_output *out);
 size_t sound_render(struct sound_player *sp, int16_t *pcm, size_t frames);
+/* One optional source per sample. A new request may leave the old tone
+ * connected until the next driver tick. */
+size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_source *sources, size_t frames);
 void sound_advance(struct sound_player *sp, double seconds);
 int sound_busy(const struct sound_player *sp);
 void sound_set_enabled(struct sound_player *sp, int enabled);

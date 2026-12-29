@@ -1,6 +1,6 @@
 # Dave on Definitive Engine
 
-Windows client tested with Definitive Engine `4c4a8a0`. The native C11 rules run without SDL, game art or a graphics device. The client imports the owner's original data and never executes the DOS program. Optional reference checks use a separate checkout.
+Windows client tested with Definitive Engine `810f8c7`. The native C11 rules run without SDL, game art or a graphics device. The client imports the owner's original data and never executes the DOS program. Optional reference checks use a separate checkout.
 
 ## Build and play
 
@@ -18,15 +18,17 @@ cmake --install build --prefix dist/Dave
 
 For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `dist/Dave/gamedata`. Installation leaves game files out. The original directory is read-only. An existing `DSCORES.DAV` can seed the score table. Normal play writes scores, control settings and presentation options under the SDL user preferences directory for Definitive/Dave.
 
-Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 configures controls, sound and video, F9 pauses and Esc opens the game's quit prompt. F11 or Alt+Enter toggles fullscreen. F12 opens the output menu with filters, interpolation, HD art and mute. This menu pauses game time. Muting the host leaves native sound timing intact.
+Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 configures controls, sound and video, F9 pauses and Esc opens the game's quit prompt. F11 or Alt+Enter toggles fullscreen. F12 opens the output menu with filters, interpolation, HD art, stereo and mute. This menu pauses game time. Muting the host leaves native sound timing intact.
 
 Gamepads map to default keys. Use the D-pad for directions, the south button for Up, west for Ctrl, east for Alt, north for Enter and Start for the output menu. Use the keyboard for text and confirmation prompts. Physical gamepads and mobile touch play remain unverified.
 
+Enable **Stereo** in F12 or pass `--stereo` to position effects at their logical screen coordinates. The default is mono. Global sounds stay centered. A sound only changes position when its tone starts. Ignored requests have no effect.
+
 ## Presentation
 
-The default path keeps the original ordered indexed drawing. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. Menus, transitions and status bars use the classic picture. The enhanced path uses cutouts for XOR sprites, so overlapping colors can differ. The 4:3 view and collision coordinates stay fixed.
+The default path keeps the original ordered indexed drawing. Both paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. Menus, transitions and status bars use the classic picture. The enhanced path uses cutouts for XOR sprites, so overlapping colors can differ. The 4:3 view and collision coordinates stay fixed.
 
-Install optional replacements next to the executable under `hd/cga`, `hd/ega` or `hd/vga`. Alternatively, `--hd-dir DIR` selects the parent of these directories and enables replacements. Use the mode's decimal image ID as the file name, for example `vga/0.bmp` for tile zero. A 16?16 tile accepts a square BMP at 32, 48, 64, 80, 96, 112 or 128 pixels. Sprites use the unshifted image ID and the same integer factors on both axes. RGB (255, 0, 255) is transparent. Restart after editing files. Missing and invalid files retain the base art. No replacements are bundled.
+Install optional replacements next to the executable under `hd/cga`, `hd/ega` or `hd/vga`. Alternatively, `--hd-dir DIR` selects the parent of these directories and enables replacements. Use the mode's decimal image ID as the file name, for example `vga/0.bmp` for tile zero. A 16 by 16 tile accepts a square BMP at 32, 48, 64, 80, 96, 112 or 128 pixels. Sprites use the unshifted image ID and the same integer factors on both axes. RGB (255, 0, 255) is transparent. Restart after editing files. Missing and invalid files retain the base art. No replacements are bundled.
 
 ## Verification
 
@@ -49,6 +51,6 @@ cmake --build build -j6
 ctest --test-dir build -R "dos_level1|logic_level1" -V
 ```
 
-The test reconstructs keyboard changes from the script keys at each retrace and runs the normal session. An observer records boundaries inside each output batch. The separate `logic_level1` check feeds the same route through `dave_logic`, which loads game resources and speaker timing from `DAVE.EXE` without linking the image decoders or loading `EGADAVE.DAV`. The comparator checks 17 fields, picture hashes after VGA activation, ordered top-level draw types and selected arguments, wait positions and sound request IDs. It covers the first level through the start of level two. It does not establish a complete campaign or sample-perfect sound match.
+The test reconstructs keyboard changes from the script keys at each retrace and runs the normal session. An observer records boundaries inside each output batch. The separate `logic_level1` check feeds the same route through `dave_logic`, which loads game resources and speaker timing from `DAVE.EXE` without linking the image decoders or loading `EGADAVE.DAV`. The comparator checks 17 fields, picture hashes after VGA activation, VGA palette entries against available indexed PNGs, ordered top-level draw types and selected arguments, wait positions and sound request IDs. It covers the first level through the start of level two. It does not establish a complete campaign or sample-perfect sound match.
 
 Keep the commercial data, its derivatives, captures and builds local. The native source checkout has no separate top-level redistribution license. Verify permissions before distributing binaries.

@@ -211,6 +211,12 @@ struct draw_cmd {
 #define OUTPUT_MAX_VIEWS 4
 #define OUTPUT_MAX_SCORE_ROWS (2 * SCORE_ENTRIES)
 
+/* Optional logical view position captured at the request, independent of drawing. */
+struct sound_source {
+    int16_t x;
+    uint8_t positioned;
+};
+
 struct frame_output {
     uint16_t retraces;    /* vertical retraces the original waited for during this
                              call (WaitVBL count); explicit so the per-retrace
@@ -228,6 +234,7 @@ struct frame_output {
     struct score_record score_rows[OUTPUT_MAX_SCORE_ROWS];
     /* Detect slot reuse even when two passes complete between retraces. */
     uint8_t spawned_shots, spawned_explosions;
+    struct sound_source sources[OUTPUT_MAX_SOUNDS];
 };
 
 static inline void out_reset_draws(struct frame_output *o)
@@ -246,8 +253,20 @@ static inline void out_draw(struct frame_output *o, uint8_t op, int a, int b, in
 
 static inline void out_sound(struct frame_output *o, int n)
 {
-    if (o && o->n_sounds < OUTPUT_MAX_SOUNDS)
+    if (o && o->n_sounds < OUTPUT_MAX_SOUNDS) {
+        o->sources[o->n_sounds].positioned = 0;
+        o->sources[o->n_sounds].x = 0;
         o->sounds[o->n_sounds++] = (int16_t)n;
+    }
+}
+
+static inline void out_sound_at(struct frame_output *o, int n, int x)
+{
+    if (o && o->n_sounds < OUTPUT_MAX_SOUNDS) {
+        out_sound(o, n);
+        o->sources[o->n_sounds - 1].x = (int16_t)x;
+        o->sources[o->n_sounds - 1].positioned = 1;
+    }
 }
 
 static inline void out_level_view(struct frame_output *o, const struct game *g)

@@ -49,6 +49,10 @@ int main(int argc, char** argv) {
     settings_default(&config);
     config.control[1] = 0;
     auto session = std::make_unique<Session>(argv[1], config, fs::path(argv[1]) / "DSCORES.DAV", true);
+    log << "P";
+    for (auto c : session->screen.palettes[DATA_MODE_VGA])
+        log << ' ' << int(c.r) << ' ' << int(c.g) << ' ' << int(c.b);
+    log << '\n';
     Input keyboard;
     snapshot(log, pixels, session->state, session->screen, 0);
     int flags, previous = 0;

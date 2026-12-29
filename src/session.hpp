@@ -13,10 +13,8 @@ struct Options {
     fs::path data, dump, hd_dir;
     uint64_t frames = UINT64_MAX;
     int video = 0;
-    bool headless = false, interpolate = false;
+    bool headless = false, interpolate = false, stereo = false;
 };
-
-std::array<def::Color, 256> scene_palette(const data_palette&);
 
 struct Assets {
     data_bundle data{};
@@ -31,7 +29,11 @@ class Session : private Assets, public Simulation {
     using Player = std::unique_ptr<sound_player, decltype(&sound_destroy)>;
     Player speaker;
     def::IndexedCatalog art_;
-    std::array<int16_t, 802> pcm{};
+    static constexpr size_t capacity = 802;
+    std::array<int16_t, capacity> pcm{};
+    std::array<sound_source, capacity> sources{};
+    std::array<def::Stereo, capacity> output{};
+    size_t produced{};
     double fraction = 0;
     void consume();
 
@@ -41,6 +43,7 @@ public:
     const def::IndexedCatalog& art() const { return art_; }
     Session(const fs::path& data, settings cfg, const fs::path& scores, bool render_pcm);
     std::span<const int16_t> step(frame_input input);
+    std::span<const def::Stereo> stereo(bool spatial);
     void colors(std::span<def::Color> destination) const;
     void finish(const Options&) const;
 };

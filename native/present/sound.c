@@ -19,6 +19,7 @@
 #define PIT_HZ 1193182.0
 
 struct driver_state {
+    struct sound_source source;
     const struct data_sound *sound; /* NULL represents SoundPtr == 0 */
     size_t next;
     uint16_t timer_rate;
@@ -30,6 +31,7 @@ struct sound_player {
     int sample_rate, enabled, speaker, pending_irq;
     struct driver_state driver, saved;
     uint16_t tone_divisor;
+    struct sound_source tone_source;
     double now, next_irq, timer_start, tone_start;
     uint32_t irq_period; /* actual PIT ch0 reload; zero register means 65536 */
 };
@@ -98,6 +100,7 @@ static void interrupt_tick(struct sound_player *sp)
     } else {
         sp->tone_divisor = divisor;
         sp->tone_start = sp->now;
+        sp->tone_source = sp->driver.source;
         TRACE(sp, 2, divisor);
         speaker(sp, 1);
     }
@@ -133,7 +136,7 @@ void sound_destroy(struct sound_player *sp)
     free(sp);
 }
 
-static void play(struct sound_player *sp, int id)
+static void play(struct sound_player *sp, int id, struct sound_source source)
 {
     size_t i;
     const struct data_sound *sound = NULL;
@@ -148,6 +151,7 @@ static void play(struct sound_player *sp, int id)
     if (!sound || sound->priority < sp->driver.priority)
         return;
     sp->driver.sound = sound;
+    sp->driver.source = source;
     sp->driver.next = 0u;
     sp->driver.priority = sound->priority;
     sp->driver.divide = sp->driver.count = sound->rate;
@@ -168,7 +172,7 @@ void sound_apply(struct sound_player *sp, const struct frame_output *out)
     for (i = 0u; i < out->n_sounds && i < OUTPUT_MAX_SOUNDS; ++i) {
         int request = out->sounds[i];
         if (request >= 0) {
-            play(sp, request);
+            play(sp, request, out->sources[i]);
         } else switch (request) {
         case SOUND_STOP: stop(sp); break;
         case SOUND_PAUSE:
@@ -211,6 +215,11 @@ void sound_advance(struct sound_player *sp, double seconds)
 
 size_t sound_render(struct sound_player *sp, int16_t *pcm, size_t frames)
 {
+    return sound_render_located(sp, pcm, NULL, frames);
+}
+
+size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_source *sources, size_t frames)
+{
     size_t i;
     if (!sp || !pcm)
         return 0u;
@@ -221,6 +230,10 @@ size_t sound_render(struct sound_player *sp, int16_t *pcm, size_t frames)
             sample = phase < (sp->tone_divisor + 1u) / 2u ? 8192 : -8192;
         }
         pcm[i] = sample;
+        if (sources) {
+            static const struct sound_source none = {0, 0};
+            sources[i] = sp->speaker ? sp->tone_source : none;
+        }
         advance_clocks(sp, PIT_HZ / sp->sample_rate);
     }
     return frames;

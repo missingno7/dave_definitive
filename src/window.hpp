@@ -60,7 +60,7 @@ struct Window {
     fs::path prefs;
     std::u8string config_path;
     def::sdl::Display display{"Dave  |  F12 Options", 960, 720, 320, 240, true};
-    def::sdl::AudioOutput audio{{Session::rate, 1, true, 500}};
+    def::sdl::AudioOutput audio{{Session::rate, 2, true, 500}};
     def::sdl::Lifecycle life{audio};
     def::sdl::Overlay ui{display.renderer()};
     def::sdl::Picture picture{display.renderer()};
@@ -70,12 +70,12 @@ struct Window {
     def::QueueStats counts{};
     def::MenuCursor cursor{};
     def::Filter filter{};
-    std::array<def::Box, 7> rows{};
+    std::array<def::Box, 8> rows{};
     std::vector<def::Color> rgba = std::vector<def::Color>(PRESENT_PIXELS);
     std::unique_ptr<Session> session;
     GameScene scene;
     def::sdl::SceneRenderer sprites{display.renderer()};
-    bool interpolate{}, hd{};
+    bool interpolate{}, hd{}, spatial{};
     std::array<fs::path, DATA_MODE_COUNT> packs{};
     Input controls;
     static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
@@ -98,6 +98,7 @@ struct Window {
         }
         auto hd_dir = opt.hd_dir.empty() ? def::sdl::directory(SDL_GetBasePath()) / "hd" : opt.hd_dir;
         if (persist) {
+            spatial = def::read_text_file(prefs / "stereo", 1).text == "1";
             auto flags = def::read_text_file(prefs / "presentation", 2).text;
             if (flags.size() == 2) {
                 interpolate = flags[0] == '1';
@@ -111,6 +112,7 @@ struct Window {
             if (fs::is_directory(path, ec))
                 packs[i] = std::move(path);
         }
+        spatial |= opt.stereo;
         interpolate |= opt.interpolate;
         hd |= !opt.hd_dir.empty();
         if (opt.video)
@@ -182,6 +184,12 @@ struct Window {
                 SDL_Log("Cannot save presentation options");
             break;
         case 6:
+            spatial = !spatial;
+            if (persist && def::write_text_file_atomic(prefs / "stereo", spatial ? "1" : "0").status !=
+                               def::TextWriteStatus::Written)
+                SDL_Log("Cannot save stereo setting");
+            break;
+        case 7:
             quit = true;
             break;
         }
@@ -267,18 +275,18 @@ struct Window {
         }
     }
 
-    void pump(std::span<const int16_t> pcm) {
+    void pump(std::span<const def::Stereo> pcm) {
         if (muted || pcm.empty())
             return;
         def::Measure timing(&stats, def::Phase::audio);
         auto depth = audio.queued_frames();
         if (stats.enabled)
             stats[def::Phase::queue].add(depth * 1000000000ULL / Session::rate);
-        bool silent = std::all_of(pcm.begin(), pcm.end(), [](auto n) { return n == 0; });
+        bool silent = std::all_of(pcm.begin(), pcm.end(), [](auto n) { return n == def::Stereo{}; });
         auto plan = queue.plan(depth, pcm.size(), silent, counts);
         if (plan.clear)
             audio.clear();
-        static constexpr std::array<int16_t, 1440> silence{};
+        static constexpr std::array<def::Stereo, 1440> silence{};
         if (plan.pad)
             audio.queue(std::span(silence).first(plan.pad));
         if (silent)
@@ -292,13 +300,12 @@ struct Window {
     void advance() {
         auto input = controls.sample(session->config);
         input.dos_seconds = persist ? seconds_today() : 0;
-        std::span<const int16_t> pcm;
         {
             def::Measure timing(&stats, def::Phase::simulation);
-            pcm = session->step(input);
+            session->step(input);
         }
         scene.publish(*session);
-        pump(pcm);
+        pump(session->stereo(spatial));
         controls.consume(session->out);
         save();
         dirty |= session->out.n_draws > 0;
@@ -307,11 +314,11 @@ struct Window {
     void options() {
         auto box = ui.safe();
         ui.fill(ui.output(), {0, 0, 0, 155});
-        int h = std::max(1, std::min(box.h / 11, box.w / 10)), w = 7 * h;
-        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 9 * h) / 2;
-        ui.fill({x, y, w, 9 * h}, {22, 28, 40, 248}, h / 4);
+        int h = std::max(1, std::min(box.h / 12, box.w / 10)), w = 7 * h;
+        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 10 * h) / 2;
+        ui.fill({x, y, w, 10 * h}, {22, 28, 40, 248}, h / 4);
         ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
-        std::array<std::string, 7> labels = {"Resume",
+        std::array<std::string, 8> labels = {"Resume",
                                              "Filter   " + std::string(def::scaler(filter).name),
                                              !audio.available() ? "Audio unavailable"
                                              : muted            ? "Output   Muted"
@@ -321,6 +328,7 @@ struct Window {
                                              !has_pack() ? "HD art   Not installed"
                                              : hd        ? "HD art   On"
                                                          : "HD art   Off",
+                                             spatial ? "Stereo   On" : "Stereo   Off",
                                              "Quit"};
         for (int i = 0; i < int(rows.size()); ++i) {
             auto& row = rows[i];
@@ -329,7 +337,7 @@ struct Window {
                 ui.fill(row, {43, 91, 139}, h / 8);
             ui.text(row, labels[i], h / 2, {249, 251, 255});
         }
-        ui.text({x, y + 8 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
+        ui.text({x, y + 9 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
     }
 
     void render_level(def::Box r) {

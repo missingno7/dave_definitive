@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
     if (argc != 2)
         return 2;
     const fs::path data = argv[1];
+    auto source = std::make_unique<Assets>(data);
     for (int mode = 1; mode <= 3; ++mode) {
         settings cfg{};
         settings_default(&cfg);
@@ -59,10 +60,16 @@ int main(int argc, char** argv) {
         CHECK(audio->step(input).empty());
         CHECK(audio->out.quit_requested && audio->steps == steps);
         audio->colors(rgba);
-        const auto* palette = present_palette(&audio->screen);
+        const auto& palette = source->data.presentation.palettes[mode - 1];
+        auto convert = [mode](int v) { return uint8_t(mode == 3 ? v * 255 / 63 : v); };
+        for (size_t i = 0; i < 256; ++i) {
+            const auto& rgb = palette.rgb[i];
+            CHECK((audio->screen.palettes[mode - 1][i] ==
+                   def::Color{convert(rgb[0]), convert(rgb[1]), convert(rgb[2])}));
+        }
         for (size_t j = 0; j < rgba.size(); ++j) {
-            const auto& rgb = palette->rgb[audio->screen.pixels[j]];
-            CHECK((rgba[j] == def::Color{rgb[0], rgb[1], rgb[2]}));
+            const auto& rgb = palette.rgb[audio->screen.pixels[j]];
+            CHECK((rgba[j] == def::Color{convert(rgb[0]), convert(rgb[1]), convert(rgb[2])}));
         }
     }
 }
