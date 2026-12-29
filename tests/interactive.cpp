@@ -6,6 +6,23 @@
             throw std::runtime_error(#expr);                                                                 \
     } while (0)
 
+static void save_indexed_bmp(const std::filesystem::path& path, int width, int height) {
+    def::sdl::SurfacePtr image(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_INDEX8), SDL_DestroySurface);
+    CHECK(image && SDL_CreateSurfacePalette(image.get()));
+    std::array<SDL_Color, 256> colors{};
+    colors[0] = {255, 0, 255, 255};
+    colors[250] = {1, 2, 3, 255};
+    CHECK(SDL_SetPaletteColors(SDL_GetSurfacePalette(image.get()), colors.data(), 0, int(colors.size())));
+    CHECK(SDL_LockSurface(image.get()));
+    for (int y = 0; y < height; ++y) {
+        auto* row = static_cast<std::uint8_t*>(image->pixels) + y * image->pitch;
+        for (int x = 0; x < width; ++x)
+            row[x] = x >= width / 4 && x < 3 * width / 4 && y >= height / 4 && y < 3 * height / 4 ? 250 : 0;
+    }
+    SDL_UnlockSurface(image.get());
+    CHECK(SDL_SaveBMP(image.get(), path.string().c_str()));
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO))
         return 2;
@@ -14,11 +31,18 @@ int main(int argc, char** argv) {
     opt.data = argv[1];
     opt.frames = 300;
     opt.hd_dir = "test-hd";
-    fs::create_directories(opt.hd_dir / "vga");
+    for (auto mode : {"cga", "ega", "vga"})
+        fs::create_directories(opt.hd_dir / mode);
     def::sdl::SurfacePtr marker(SDL_CreateSurface(32, 32, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
     CHECK(marker && SDL_FillSurfaceRect(marker.get(), nullptr, SDL_MapSurfaceRGB(marker.get(), 27, 55, 123)));
-    CHECK(SDL_SaveBMP(marker.get(), "test-hd/vga/0.bmp"));
+    for (auto mode : {"cga", "ega", "vga"})
+        CHECK(SDL_SaveBMP(marker.get(), (std::string("test-hd/") + mode + "/0.bmp").c_str()));
+    for (auto mode : {"cga", "ega", "vga"})
+        save_indexed_bmp(fs::path("test-hd") / mode / "0.idx.bmp", 4, 4);
     client::Window w(opt);
+    CHECK(w.hd);
+    // Select the player's frame before the first scene draw caches its art.
+    w.hd = false;
     auto press = [&](SDL_Scancode key, bool down) {
         SDL_Event e{};
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
@@ -40,7 +64,68 @@ int main(int argc, char** argv) {
         w.frame(150000000);
     CHECK(w.session->state.dave.x > initial);
     CHECK(w.audio.stats().pushed_frames > 0);
-    CHECK(w.scene.ready() && w.hd && !w.interpolate);
+    CHECK(w.scene.ready() && !w.hd && !w.interpolate);
+
+    const unsigned mode = w.session->screen.mode;
+    const int player_id = w.session->screen.player_image;
+    const auto player_size = present_size(&w.session->screen, player_id);
+    CHECK(player_size.width > 0 && player_size.height > 0);
+    auto indexed_path = w.packs[mode] / (std::to_string(player_id) + ".idx.bmp");
+    save_indexed_bmp(indexed_path, player_size.width * 2, player_size.height * 2);
+    w.hd = true;
+    auto sample = w.scene.sample(0, false);
+    auto player = std::find_if(sample.objects.begin(), sample.objects.end(),
+                               [](const auto& object) { return object.id.slot == 1; });
+    CHECK(player != sample.objects.end());
+    int player_x = int(std::round(player->position.x - sample.camera.x)) + int(player->size.width / 2);
+    int player_y = int(std::round(player->position.y - sample.camera.y)) + int(player->size.height / 2);
+    auto native_player = GameScene::sprite(*w.session, player->asset);
+    int transparent_x = -1, transparent_y = -1;
+    for (int y = 0; y < player_size.height / 4 && transparent_y < 0; ++y)
+        for (int x = 0; x < player_size.width / 4; ++x)
+            if (native_player.image->pixel(x, y, w.session->screen.palettes[mode]).a == 0) {
+                transparent_x = x;
+                transparent_y = y;
+                break;
+            }
+    CHECK(transparent_x >= 0);
+    int edge_x = int(std::round(player->position.x - sample.camera.x)) + transparent_x;
+    int edge_y = int(std::round(player->position.y - sample.camera.y)) + transparent_y;
+    auto pixel = [&](int x, int y) {
+        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+        CHECK(frame);
+        Uint8 r{}, g{}, b{}, a{};
+        CHECK(SDL_ReadSurfacePixel(frame.get(), x, y, &r, &g, &b, &a));
+        return def::Color{r, g, b, a};
+    };
+    const std::array<std::uint8_t, PRESENT_PIXELS> original_indices = [&] {
+        std::array<std::uint8_t, PRESENT_PIXELS> result{};
+        std::copy_n(w.session->screen.pixels, result.size(), result.begin());
+        return result;
+    }();
+    w.session->screen.palettes[mode][250] = {17, 213, 59, 255};
+    w.render_level({0, 0, 320, 200});
+    CHECK(pixel(player_x, player_y) == (def::Color{17, 213, 59, 255}));
+    const auto transparent_edge = pixel(edge_x, edge_y);
+    auto without_player = sample;
+    std::erase_if(without_player.objects, [](const auto& object) { return object.id.slot == 1; });
+    auto background_pixel = [&] {
+        auto* renderer = w.display.renderer();
+        CHECK(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255));
+        CHECK(SDL_RenderClear(renderer));
+        w.sprites.draw(without_player, {0, 0, 320, 200}, {320, 200}, w.filter, w.hd,
+                       w.session->screen.palettes[mode]);
+        return pixel(edge_x, edge_y);
+    };
+    CHECK(background_pixel() == transparent_edge);
+    w.render_level({0, 0, 320, 200});
+    w.session->screen.palettes[mode][250] = {201, 31, 227, 255};
+    w.render_level({0, 0, 320, 200});
+    CHECK(pixel(player_x, player_y) == (def::Color{201, 31, 227, 255}));
+    const auto changed_edge = pixel(edge_x, edge_y);
+    CHECK(background_pixel() == changed_edge);
+    w.render_level({0, 0, 320, 200});
+    CHECK(std::equal(original_indices.begin(), original_indices.end(), w.session->screen.pixels));
     auto marker_visible = [&] {
         w.render_level({0, 0, 320, 200});
         def::sdl::SurfacePtr image(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);

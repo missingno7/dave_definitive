@@ -1,6 +1,6 @@
 # Dave on Definitive Engine
 
-Windows client tested with Definitive Engine `810f8c7`. The native C11 rules run without SDL, game art or a graphics device. The client imports the owner's original data and never executes the DOS program. Optional reference checks use a separate checkout.
+Windows client tested with Definitive Engine `7754185`. The native C11 rules run without SDL, game art or a graphics device. The client imports the owner's original data and never executes the DOS program. Optional reference checks use a separate checkout.
 
 ## Build and play
 
@@ -28,7 +28,7 @@ Enable **Stereo** in F12 or pass `--stereo` to position effects at their logical
 
 The default path keeps the original ordered indexed drawing. Both paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. Menus, transitions and status bars use the classic picture. The enhanced path uses cutouts for XOR sprites, so overlapping colors can differ. The 4:3 view and collision coordinates stay fixed.
 
-Install optional replacements next to the executable under `hd/cga`, `hd/ega` or `hd/vga`. Alternatively, `--hd-dir DIR` selects the parent of these directories and enables replacements. Use the mode's decimal image ID as the file name, for example `vga/0.bmp` for tile zero. A 16 by 16 tile accepts a square BMP at 32, 48, 64, 80, 96, 112 or 128 pixels. Sprites use the unshifted image ID and the same integer factors on both axes. RGB (255, 0, 255) is transparent. Restart after editing files. Missing and invalid files retain the base art. No replacements are bundled.
+Install optional replacements next to the executable under `hd/cga`, `hd/ega` or `hd/vga`. Alternatively, `--hd-dir DIR` selects the parent of these directories and enables replacements. Use the mode's decimal image ID as the file name, for example `vga/0.bmp` for tile zero. For a live palette-linked replacement, save an 8-bit indexed BMP as `ID.idx.bmp`. Its indices use the current game palette, so palette changes recolor the replacement without changing the indexed framebuffer. Index zero is transparent for sprite images and tiles stay opaque. The loader prefers a valid indexed BMP, then tries the painted `ID.bmp` format with RGB (255, 0, 255) transparency. A 16 by 16 tile accepts a square BMP at 32, 48, 64, 80, 96, 112 or 128 pixels. Sprites use the unshifted image ID and the same integer factors on both axes. Restart after editing files. Missing and invalid files retain the base art. No replacements are bundled.
 
 ## Verification
 

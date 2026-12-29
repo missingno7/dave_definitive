@@ -350,15 +350,18 @@ struct Window {
             sprites.bind(obj.asset, art);
             if (!has_pack())
                 continue;
-            auto name = packs[session->screen.mode] / (std::to_string(uint16_t(obj.asset)) + ".bmp");
-            std::error_code ec;
-            if (!fs::is_regular_file(name, ec))
-                continue;
-            auto path = name.u8string();
-            auto bitmap = def::sdl::cutout_bitmap(reinterpret_cast<const char*>(path.c_str()), art.width,
-                                                  art.height, {255, 0, 255});
-            if (!sprites.replace(obj.asset, std::move(bitmap)))
-                SDL_Log("Invalid HD bitmap %s", reinterpret_cast<const char*>(path.c_str()));
+            const unsigned mode = session->screen.mode;
+            const auto id = uint16_t(obj.asset);
+            const auto stem = std::to_string(id);
+            const auto& meta = session->screen.images.at(mode).at(id);
+            std::optional<std::uint8_t> transparent;
+            if (meta.kind == DATA_IMAGE_SPRITE || (obj.asset >> 32) != 0)
+                transparent = 0;
+            auto bitmap = def::sdl::sprite_replacement(packs[mode] / stem, art,
+                                                       session->screen.palettes[mode], transparent,
+                                                       {255, 0, 255});
+            if (bitmap && !sprites.replace(obj.asset, std::move(bitmap)))
+                SDL_Log("HD bitmap dimensions differ from %s", stem.c_str());
         }
         // Keep the original status bars and clip the last tile row at line 166.
         auto line = [&](int y) { return int(std::round(y * r.h / 200.)); };
@@ -374,7 +377,7 @@ struct Window {
         SDL_Rect clip{r.x, r.y + line(16), r.w, line(166) - line(16)};
         if (!SDL_SetRenderClipRect(ren, &clip))
             throw std::runtime_error(SDL_GetError());
-        sprites.draw(sample, r, {320, 200}, filter, hd);
+        sprites.draw(sample, r, {320, 200}, filter, hd, session->screen.palettes[session->screen.mode]);
         if (!SDL_SetRenderClipRect(ren, nullptr))
             throw std::runtime_error(SDL_GetError());
     }
