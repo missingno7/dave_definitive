@@ -1,0 +1,8 @@
+build*/
+dist/
+gamedata/
+*.DAV
+*.EXE
+*.cfg
+*.bin
+__pycache__/

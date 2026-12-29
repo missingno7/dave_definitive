@@ -1,0 +1,325 @@
+#pragma once
+#include "input.hpp"
+#include "session.hpp"
+#include <ctime>
+#include <definitive/audio_queue.hpp>
+#include <definitive/menu.hpp>
+#include <definitive/sdl_audio_output.hpp>
+#include <definitive/sdl_gamepads.hpp>
+#include <definitive/sdl_host.hpp>
+#include <definitive/sdl_overlay.hpp>
+#include <definitive/sdl_paths.hpp>
+#include <definitive/sdl_pointer.hpp>
+#include <definitive/settings_file.hpp>
+
+extern "C" {
+#include "config.h"
+}
+
+namespace client {
+struct SDLGuard {
+    ~SDLGuard() { SDL_Quit(); }
+};
+inline uint32_t seconds_today() {
+    auto t = std::time(nullptr);
+    auto local = std::localtime(&t);
+    return local ? uint32_t(local->tm_hour * 3600 + local->tm_min * 60 + local->tm_sec) : 0;
+}
+inline SDL_Scancode button(int index) {
+    switch (index) {
+    case SDL_GAMEPAD_BUTTON_START:
+        return SDL_SCANCODE_F12;
+    case SDL_GAMEPAD_BUTTON_BACK:
+        return SDL_SCANCODE_ESCAPE;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+        return SDL_SCANCODE_LEFT;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+        return SDL_SCANCODE_RIGHT;
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:
+        return SDL_SCANCODE_UP;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+        return SDL_SCANCODE_DOWN;
+    case SDL_GAMEPAD_BUTTON_SOUTH:
+        return SDL_SCANCODE_UP;
+    case SDL_GAMEPAD_BUTTON_WEST:
+        return SDL_SCANCODE_LCTRL;
+    case SDL_GAMEPAD_BUTTON_EAST:
+        return SDL_SCANCODE_LALT;
+    case SDL_GAMEPAD_BUTTON_NORTH:
+        return SDL_SCANCODE_RETURN;
+    default:
+        return SDL_SCANCODE_UNKNOWN;
+    }
+}
+
+struct Window {
+    const Options& opt;
+    const bool persist;
+    fs::path prefs;
+    std::u8string config_path;
+    def::sdl::Display display{"Dave  |  F12 Options", 960, 720, 320, 240, true};
+    def::sdl::AudioOutput audio{{Session::rate, 1, true, 500}};
+    def::sdl::Lifecycle life{audio};
+    def::sdl::Overlay ui{display.renderer()};
+    def::sdl::Picture picture{display.renderer()};
+    def::sdl::Gamepads<> pads;
+    def::Diagnostics stats = def::Diagnostics::environment();
+    def::AudioQueue queue{Session::rate, 1440, 800};
+    def::QueueStats counts{};
+    def::MenuCursor cursor{};
+    def::Filter filter{};
+    std::array<def::Box, 5> rows{};
+    std::vector<def::Color> rgba = std::vector<def::Color>(PRESENT_PIXELS);
+    std::unique_ptr<Session> session;
+    Input controls;
+    static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
+    double elapsed{};
+    bool quit{}, menu{}, muted{}, dirty{true}, skip_delta{};
+
+    explicit Window(const Options& options) : opt(options), persist(opt.frames == UINT64_MAX) {
+        settings cfg{};
+        if (persist) {
+            prefs = def::sdl::preferences("Definitive", "Dave");
+            if (prefs.empty())
+                throw std::runtime_error("Cannot locate user preferences");
+            config_path = (prefs / "dave.cfg").u8string();
+            config_load(reinterpret_cast<const char*>(config_path.c_str()), &cfg);
+            filter = def::parse_filter(def::read_text_file(prefs / "filter", 32).text)
+                         .value_or(def::Filter::Nearest);
+        } else {
+            settings_default(&cfg);
+            cfg.control[1] = 0;
+        }
+        if (opt.video)
+            cfg.video_mode = int16_t(opt.video);
+        session = std::make_unique<Session>(opt.data, cfg, (persist ? prefs : opt.data) / "DSCORES.DAV",
+                                            audio.available());
+        save();
+        if (!audio.available())
+            SDL_Log("Audio unavailable, continuing silently");
+    }
+
+    void save() {
+        if (!persist)
+            return;
+        const auto& file = session->state.score_file;
+        if (session->out.scores_dirty &&
+            def::write_text_file_atomic(prefs / "DSCORES.DAV",
+                                        {reinterpret_cast<const char*>(file), sizeof file})
+                    .status != def::TextWriteStatus::Written)
+            throw std::runtime_error("Cannot save scores");
+        if (session->out.settings_changed &&
+            !config_save(reinterpret_cast<const char*>(config_path.c_str()), &session->config))
+            throw std::runtime_error("Cannot save controls");
+    }
+    void toggle() {
+        menu = !menu;
+        controls.clear();
+        skip_delta = true;
+        audio.pause(true);
+    }
+    bool fullscreen() const { return SDL_GetWindowFlags(display.window()) & SDL_WINDOW_FULLSCREEN; }
+    void choose(int row, int by = 1) {
+        switch (row) {
+        case 0:
+            toggle();
+            break;
+        case 1: {
+            int n = int(def::scalers().size());
+            filter = def::Filter((int(filter) + n + by) % n);
+            dirty = true;
+            if (persist &&
+                def::write_text_file_atomic(prefs / "filter", def::filter_keys[int(filter)]).status !=
+                    def::TextWriteStatus::Written)
+                SDL_Log("Cannot save filter");
+            break;
+        }
+        case 2:
+            muted = !muted;
+            audio.update(false, muted, 0);
+            break;
+        case 3:
+            if (!display.fullscreen(display.window(), !fullscreen()))
+                SDL_Log("%s", SDL_GetError());
+            controls.clear();
+            break;
+        case 4:
+            quit = true;
+            break;
+        }
+    }
+
+    void key(SDL_KeyboardEvent e, int source) {
+        auto k = e.scancode;
+        if (k <= SDL_SCANCODE_UNKNOWN || k >= SDL_SCANCODE_COUNT)
+            return;
+        if (!e.down) {
+            controls.event(e, source);
+            return;
+        }
+        if (k == SDL_SCANCODE_F12 || (menu && k == SDL_SCANCODE_ESCAPE)) {
+            if (!e.repeat)
+                toggle();
+        } else if (k == SDL_SCANCODE_F11 ||
+                   ((k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && (e.mod & SDL_KMOD_ALT))) {
+            if (!e.repeat)
+                choose(3);
+        } else if (menu) {
+            if (k == SDL_SCANCODE_UP || k == SDL_SCANCODE_DOWN)
+                cursor.step(int(rows.size()), k == SDL_SCANCODE_UP ? -1 : 1);
+            else if (!e.repeat &&
+                     (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE))
+                choose(cursor.row);
+            else if (!e.repeat && cursor.row == 1 && (k == SDL_SCANCODE_LEFT || k == SDL_SCANCODE_RIGHT))
+                choose(1, k == SDL_SCANCODE_LEFT ? -1 : 1);
+        } else {
+            controls.event(e, source);
+        }
+    }
+
+    void event(const SDL_Event& e) {
+        using def::sdl::AppEvent;
+        switch (def::sdl::app_event(e.type)) {
+        case AppEvent::quit:
+            quit = true;
+            return;
+        case AppEvent::focus_lost:
+        case AppEvent::suspended:
+            controls.clear();
+            return;
+        case AppEvent::reset:
+            picture.invalidate();
+            ui.invalidate();
+            dirty = true;
+            return;
+        default:
+            break;
+        }
+        if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)
+            key(e.key, int(e.key.scancode));
+        if (e.type == SDL_EVENT_GAMEPAD_ADDED)
+            pads.connect(e.gdevice.which);
+        if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
+            int id = pads.disconnect(e.gdevice.which);
+            if (id >= 0)
+                controls.disconnect(id);
+        }
+        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+            int id = pads.slot(e.gbutton.which);
+            if (id < 0 || e.gbutton.button >= pad_buttons)
+                return;
+            SDL_KeyboardEvent mapped{};
+            mapped.scancode = button(e.gbutton.button);
+            if (menu && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH)
+                mapped.scancode = SDL_SCANCODE_RETURN;
+            if (menu && e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST)
+                mapped.scancode = SDL_SCANCODE_ESCAPE;
+            mapped.down = e.gbutton.down;
+            key(mapped, SDL_SCANCODE_COUNT + id * pad_buttons + e.gbutton.button);
+        }
+        if (menu) {
+            auto p = def::sdl::pointer(display.renderer(), e);
+            if (p && p->phase == def::sdl::Phase::down) {
+                if (auto i = def::first_hit(rows.size(), p->x, p->y, [&](size_t j) { return rows[j]; })) {
+                    cursor.select(int(*i), int(rows.size()));
+                    choose(cursor.row);
+                }
+            }
+        }
+    }
+
+    void pump(std::span<const int16_t> pcm) {
+        if (muted || pcm.empty())
+            return;
+        def::Measure timing(&stats, def::Phase::audio);
+        auto depth = audio.queued_frames();
+        if (stats.enabled)
+            stats[def::Phase::queue].add(depth * 1000000000ULL / Session::rate);
+        bool silent = std::all_of(pcm.begin(), pcm.end(), [](auto n) { return n == 0; });
+        auto plan = queue.plan(depth, pcm.size(), silent, counts);
+        if (plan.clear)
+            audio.clear();
+        static constexpr std::array<int16_t, 1440> silence{};
+        if (plan.pad)
+            audio.queue(std::span(silence).first(plan.pad));
+        if (silent)
+            pcm = pcm.subspan(std::min(plan.drop, pcm.size()));
+        if (!pcm.empty())
+            audio.queue(pcm);
+        queue.commit(plan, plan.pad + pcm.size(), counts);
+        audio.update(true, false, 0);
+    }
+
+    void advance() {
+        auto input = controls.sample(session->config);
+        input.dos_seconds = persist ? seconds_today() : 0;
+        std::span<const int16_t> pcm;
+        {
+            def::Measure timing(&stats, def::Phase::simulation);
+            pcm = session->step(input);
+        }
+        pump(pcm);
+        controls.consume(session->out);
+        save();
+        dirty |= session->out.n_draws > 0;
+    }
+
+    void options() {
+        auto box = ui.safe();
+        ui.fill(ui.output(), {0, 0, 0, 155});
+        int h = std::max(1, std::min(box.h / 9, box.w / 10)), w = 7 * h;
+        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 7 * h) / 2;
+        ui.fill({x, y, w, 7 * h}, {22, 28, 40, 248}, h / 4);
+        ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
+        std::array<std::string, 5> labels = {"Resume", "Filter   " + std::string(def::scaler(filter).name),
+                                             !audio.available() ? "Audio unavailable"
+                                             : muted            ? "Output   Muted"
+                                                                : "Output   On",
+                                             fullscreen() ? "Windowed" : "Fullscreen", "Quit"};
+        for (int i = 0; i < int(rows.size()); ++i) {
+            auto& row = rows[i];
+            row = {x + h / 3, y + (i + 1) * h, w - 2 * (h / 3), h};
+            if (i == cursor.row)
+                ui.fill(row, {43, 91, 139}, h / 8);
+            ui.text(row, labels[i], h / 2, {249, 251, 255});
+        }
+        ui.text({x, y + 6 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
+    }
+
+    bool done() const { return quit || session->out.quit_requested || session->steps >= opt.frames; }
+    void frame(uint64_t delta) {
+        if (life.take_resume())
+            skip_delta = true;
+        if (!menu && !skip_delta)
+            elapsed += std::min(0.25, delta / 1.0e9);
+        skip_delta = false;
+        while (!menu && !done() && elapsed >= session->period()) {
+            elapsed -= session->period();
+            advance();
+        }
+        audio.report(stats);
+        def::Measure timing(&stats, def::Phase::render);
+        ui.update();
+        auto area = ui.output();
+        if (area.w <= 0 || area.h <= 0)
+            return;
+        if (dirty) {
+            session->colors(rgba);
+            picture.upload(PRESENT_WIDTH, PRESENT_HEIGHT, rgba, def::scaler(filter));
+            dirty = false;
+        }
+        auto r = def::fit_frame(area, 320, 240, 1.0, true);
+        SDL_FRect dst{float(r.x), float(r.y), float(r.w), float(r.h)};
+        auto ren = display.renderer();
+        if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren) ||
+            !SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
+            throw std::runtime_error(SDL_GetError());
+        if (menu)
+            options();
+        if (stats.overlay)
+            ui.debug(stats);
+        if (!SDL_RenderPresent(ren))
+            throw std::runtime_error(SDL_GetError());
+    }
+};
+} // namespace client

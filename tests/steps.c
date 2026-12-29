@@ -1,0 +1,170 @@
+#include "game.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr)                                                                                          \
+    do {                                                                                                     \
+        if (!(expr)) {                                                                                       \
+            fprintf(stderr, "dave-p4: check failed at %s:%d: %s\n", __FILE__, __LINE__, #expr);              \
+            exit(1);                                                                                         \
+        }                                                                                                    \
+    } while (0)
+
+static struct resources resources;
+static struct game game;
+static struct settings settings;
+static struct frame_input input;
+static struct frame_output output;
+
+static void reset_game(void) {
+    memset(&resources, 0, sizeof resources);
+    memset(&output, 0, sizeof output);
+    memset(&input, 0, sizeof input);
+    input.dir = DIR_NONE;
+    settings_default(&settings);
+    input.settings = &settings;
+    game_init(&game, &resources, NULL, &output);
+    game.mode = MODE_PLAY;
+    game.dave.x = 0x80;
+    game.dave.y = 0x90;
+    game.dave.state = DAVE_ALIVE | DAVE_WALK;
+    game.dave.move_throttle = 1;
+}
+
+static void step(void) {
+    game_step(&game, &resources, &input, &output);
+    CHECK(output.n_draws < OUTPUT_MAX_DRAWS);
+    CHECK(output.n_sounds < OUTPUT_MAX_SOUNDS);
+    CHECK(output.retraces + output.idle_retraces == 1 || game.seq.quit);
+}
+
+static int find_draw_from(unsigned start, int op) {
+    for (unsigned i = start; i < output.n_draws; ++i)
+        if (output.draws[i].op == op)
+            return (int)i;
+    return -1;
+}
+
+static void test_normal_tick_order(void) {
+    reset_game();
+    input.dir = DIR_E;
+    game.dave.y = 64;
+    step();
+    int pose = find_draw_from(0, DRAW_SET_DAVE_SPRITE);
+    int dave = find_draw_from(0, DRAW_DAVE);
+    CHECK(pose >= 0 && dave > pose);
+    CHECK(game.seq.tick_heads == 0);
+    step();
+    CHECK(game.seq.tick_heads == 1);
+}
+
+static void test_long_scroll_script(void) {
+    reset_game();
+    game.dave.x = 0x11a;
+    game.dave.y = 0x10;
+    input.dir = DIR_E;
+    game.monsters[0].x = 900;
+    game.shots[0].x = 800;
+    step();
+    CHECK(game.level.scroll_x == 1 && find_draw_from(0, DRAW_LEVEL_VIEW) < 0);
+    CHECK(output.n_sounds && output.sounds[output.n_sounds - 1] == SOUND_PAUSE);
+    for (int i = 1; i <= 15; ++i) {
+        CHECK(game.monsters[0].x == 900 - 16 * i);
+        CHECK(game.shots[0].x == 800 - 16 * i);
+        step();
+        int view = find_draw_from(0, DRAW_LEVEL_VIEW);
+        CHECK(view >= 0 && output.draws[view].b == i);
+        CHECK(find_draw_from((unsigned)view + 1, DRAW_DAVE) >= 0);
+        CHECK(game.seq.tick_heads == 0);
+        if (i < 15)
+            CHECK(!output.n_sounds);
+    }
+    CHECK(game.level.scroll_x == 15);
+    CHECK(output.n_sounds == 2 && output.sounds[0] == SOUND_RESUME && output.sounds[1] == 4);
+    step();
+    CHECK(game.seq.tick_heads == 1);
+}
+
+static void test_scroll_limits(void) {
+    for (int dir = -1; dir <= 1; dir += 2) {
+        reset_game();
+        int limit = dir < 0 ? 0 : 80;
+        game.level.scroll_x = (int16_t)(limit - 2 * dir);
+        game.dave.x = dir < 0 ? 32 : 280;
+        game.dave.y = 64;
+        input.dir = dir < 0 ? DIR_W : DIR_E;
+        step();
+        CHECK(game.level.scroll_x == limit - dir && game.seq.scroll.pc);
+        step();
+        CHECK(game.level.scroll_x == limit && game.seq.scroll.pc);
+        step();
+        int view = find_draw_from(0, DRAW_LEVEL_VIEW);
+        CHECK(view >= 0 && output.draws[view].b == limit);
+        CHECK(!game.seq.scroll.pc && game.level.scroll_x == limit);
+        CHECK(output.n_sounds >= 1 && output.sounds[0] == SOUND_RESUME);
+    }
+}
+
+static void test_zero_retrace_quit(void) {
+    reset_game();
+    game.seq.quit = 1;
+    step();
+    CHECK(output.quit_requested);
+    CHECK(output.retraces == 0 && output.idle_retraces == 0);
+    CHECK(output.n_draws == 0 && output.n_sounds == 0);
+}
+
+static void test_death_wait_repeated_polls(void) {
+    reset_game();
+    game.dave.state = 0;
+    game.dave.death_timer = 1;
+    game.lives = 2;
+    step();
+    step();
+    CHECK(game.seq.death.pc != 0);
+    CHECK(game.lives == 1);
+    CHECK(output.retraces == 1 && output.idle_retraces == 0);
+    step();
+    CHECK(game.seq.wait_input.pc);
+    for (int poll = 1; poll <= 39; ++poll) {
+        step();
+        CHECK(game.seq.wait_input.pc && game.seq.death.pc && game.lives == 1);
+        CHECK((find_draw_from(0, DRAW_DAVE) >= 0) == (poll % 20 == 10));
+    }
+    input.key = 0x3920;
+    step();
+    CHECK(!game.seq.wait_input.pc && !game.seq.death.pc);
+    CHECK(game.dave.state & DAVE_ALIVE);
+    CHECK(game.lives == 1);
+}
+
+static void test_sound_wait_repoll_and_resume(void) {
+    reset_game();
+    game.mode = MODE_SCORES;
+    input.sound_busy = 1;
+    step();
+    CHECK(output.n_sounds == 1 && output.sounds[0] == SOUND_WAIT);
+    CHECK(output.n_draws == 0);
+    for (unsigned poll = 0; poll < 8; ++poll) {
+        step();
+        CHECK(output.n_draws == 0);
+        CHECK(output.retraces + output.idle_retraces == 1);
+    }
+    input.sound_busy = 0;
+    step();
+    int row = find_draw_from(0, DRAW_HISCORE_ROW);
+    CHECK(row >= 0 && output.draws[row].a == 0);
+    CHECK(row + 1 == (int)output.n_draws && output.n_score_rows == 1);
+}
+
+int main(void) {
+    test_normal_tick_order();
+    test_long_scroll_script();
+    test_scroll_limits();
+    test_zero_retrace_quit();
+    test_death_wait_repeated_polls();
+    test_sound_wait_repoll_and_resume();
+    puts("dave-p4: normal order, long scroll, zero-retrace quit, death polling, sound gate passed");
+    return 0;
+}
