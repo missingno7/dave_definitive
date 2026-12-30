@@ -41,7 +41,7 @@ void observe(void* context, const game* state, const frame_output* output, std::
             trace.log << "S " << tick << ' ' << output->sounds[i] << '\n';
 }
 
-void check_scene(client::Window& window) {
+void check_scene(client::Window& window, std::uint64_t& replacements) {
     auto& s = *window.session;
     window.scene.publish(s);
     window.render_level({0, 0, 320, 200});
@@ -59,18 +59,43 @@ void check_scene(client::Window& window) {
             throw std::runtime_error("Scene differs from classic presentation");
         }
     }
+    if (!window.opt.hd_dir.empty()) {
+        window.hd = true;
+        window.interpolate = true;
+        window.elapsed = s.period() * 0.5;
+        std::vector<def::InspectedPart> parts;
+        window.render_level({0, 0, 320, 200}, &parts);
+        for (const auto& part : parts) {
+            const auto& obj = part.object;
+            if ((part.source != "image" && part.source != "joined tile" && part.source != "clip") ||
+                part.tex_width != 8 * obj.size.width || part.tex_height != 8 * obj.size.height ||
+                (obj.animation && (part.source != "clip" || part.frames != 12))) {
+                const auto stem = PageArt::owns(obj.asset) ? PageArt::stem(obj.asset)
+                                                           : std::to_string(std::uint16_t(obj.asset));
+                std::cerr << "Missing HD asset " << stem << " at " << s.steps << ": " << part.source
+                          << " " << part.reason << '\n';
+                throw std::runtime_error("Incomplete campaign pack");
+            }
+        }
+        replacements += parts.size();
+        window.hd = window.interpolate = false;
+        window.elapsed = 0;
+    }
 }
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc != 4) return 2;
+    if (argc != 4 && argc != 5) return 2;
     std::ofstream log(argv[2]), pixels(argv[3], std::ios::binary);
     Options opt;
     opt.data = argv[1];
+    if (argc == 5) opt.hd_dir = argv[4];
     opt.frames = UINT32_MAX;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) throw std::runtime_error(SDL_GetError());
     client::SDLGuard guard;
     client::Window window(opt);
+    window.hd = false;
+    std::uint64_t replacements = 0;
     auto& session = window.session;
     log << "P";
     for (auto c : session->screen.palettes[DATA_MODE_VGA])
@@ -81,7 +106,7 @@ int main(int argc, char** argv) try {
     int sample, previous = 0;
     constexpr SDL_Scancode map[] = {SDL_SCANCODE_SPACE, SDL_SCANCODE_RIGHT, SDL_SCANCODE_PAGEUP,
         SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_LALT, SDL_SCANCODE_LCTRL,
-        SDL_SCANCODE_DOWN, SDL_SCANCODE_HOME, SDL_SCANCODE_END};
+        SDL_SCANCODE_DOWN, SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_RETURN};
     std::uint64_t retrace = 0;
     while (std::cin >> sample) {
         const int flags = sample & 0xffff, taps = sample >> 16;
@@ -100,30 +125,47 @@ int main(int argc, char** argv) try {
             event.down = false;
             keyboard.event(event, int(event.scancode));
         }
-        auto input = keyboard.sample(session->config);
-        Trace trace{session->screen, log, pixels, retrace};
-        session->observer = observe;
-        session->observer_context = &trace;
-        session->step(input);
-        session->observer = nullptr;
-        session->observer_context = nullptr;
-        keyboard.consume(session->out);
-        check_scene(window);
-        for (int i = 0; session->steps > 1 && i < session->out.n_draws; ++i) {
-            const auto& draw = session->out.draws[i];
-            if (draw.op == DRAW_TEXT_CURSOR || draw.op == DRAW_TEXT_XOR || draw.op == DRAW_SET_DAVE_SPRITE)
-                continue;
-            log << "D " << session->steps - 1 << ' ' << int(draw.op) << ' ' << draw.a << ' ' << draw.b << ' '
-                << draw.c << '\n';
+        // The DOS capture samples WaitVBL. Waiting for a speaker tone
+        // advances audio, but it does not consume another keyboard sample.
+        for (int idle = 0;; ++idle) {
+            auto input = keyboard.sample(session->config);
+            Trace trace{session->screen, log, pixels, retrace};
+            session->observer = observe;
+            session->observer_context = &trace;
+            session->step(input);
+            session->observer = nullptr;
+            session->observer_context = nullptr;
+            keyboard.consume(session->out);
+            check_scene(window, replacements);
+            for (int i = 0; session->steps > 1 && i < session->out.n_draws; ++i) {
+                const auto& draw = session->out.draws[i];
+                if (draw.op == DRAW_TEXT_CURSOR || draw.op == DRAW_TEXT_XOR || draw.op == DRAW_SET_DAVE_SPRITE)
+                    continue;
+                log << "D " << retrace << ' ' << int(draw.op) << ' ' << draw.a << ' ' << draw.b << ' '
+                    << draw.c << ' ' << draw.d << '\n';
+            }
+            if (std::memcmp(trace.screen.pixels, session->screen.pixels, PRESENT_PIXELS) != 0)
+                throw std::runtime_error("Observed presentation differs from the session framebuffer");
+            if (session->out.scores_dirty) {
+                log << "H";
+                for (const auto& entry : session->state.score_file) {
+                    const auto* bytes = reinterpret_cast<const unsigned char*>(&entry);
+                    for (std::size_t i = 0; i < sizeof entry; ++i) log << ' ' << int(bytes[i]);
+                }
+                log << '\n';
+            }
+            if (session->out.retraces == 1) break;
+            if (session->out.idle_retraces != 1 || idle >= 600)
+                throw std::runtime_error("Expected a bounded sound wait before the next retrace");
         }
-        if (session->out.retraces != 1)
-            throw std::runtime_error("Expected exactly one retrace of progress per input sample");
-        if (std::memcmp(trace.screen.pixels, session->screen.pixels, PRESENT_PIXELS) != 0)
-            throw std::runtime_error("Observed presentation differs from the session framebuffer");
         log << "R " << session->state.seq.tick_heads + 1 << '\n';
         ++retrace;
     }
     std::cout << "Matched " << retrace << " scene readbacks against classic output\n";
+    if (argc == 5) {
+        if (!replacements) throw std::runtime_error("No HD draws");
+        std::cout << "Checked " << replacements << " HD submissions during playback\n";
+    }
     return log && pixels ? 0 : 1;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

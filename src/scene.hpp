@@ -17,11 +17,13 @@ class GameScene {
     bool ready_{}, world_{};
 
     std::unordered_map<unsigned, def::IndexedBitmap> overlaps_;
-    std::vector<uint8_t> covered_;
+    // Bits hidden when the pose was saved, and the current compensation
+    // if later tile copies painted over part of that pose.
+    std::vector<uint8_t> covered_, repainted_;
     void tile_overlaps(const Session&);
 
 public:
-    const auto& covered() const { return covered_; }
+    const auto& covered() const { return repainted_.empty() ? covered_ : repainted_; }
     const auto& overlaps() const { return overlaps_; }
     // Inspect the published view. Offscreen cells can still belong to an older level.
     enum class Join { None, Submerged, Left, Right, Both };

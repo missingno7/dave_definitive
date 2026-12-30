@@ -2,13 +2,14 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
-from route_input import samples
+from route_input import check_campaign, samples
 
 
-def compare(exe, data, run, end_level=1, end_score=3200):
+def compare(exe, data, run, end_level=1, end_score=3200, pack=None):
     def records(name):
         return [json.loads(row) for row in (run / (name + ".jsonl")).read_text().splitlines()]
 
@@ -31,7 +32,15 @@ def compare(exe, data, run, end_level=1, end_score=3200):
     flags = samples(run, retraces)
     with tempfile.TemporaryDirectory() as work:
         log, pixels = Path(work) / "trace", Path(work) / "frames"
-        subprocess.run([exe, data, log, pixels], input="\n".join(map(str, flags)), text=True, check=True)
+        if end_level == 10:
+            # Like the DOS oracle, begin with a clean score table.
+            for name in ("DAVE.EXE", "EGADAVE.DAV"):
+                shutil.copyfile(data / name, Path(work) / name)
+            data = Path(work)
+        command = [exe, data, log, pixels]
+        if pack:
+            command.append(pack)
+        subprocess.run(command, input="\n".join(map(str, flags)), text=True, check=True)
         rows = [line.split() for line in log.read_text().splitlines()]
         actual = [list(map(int, row[1:])) for row in rows if row[0] == "T"]
         waits = [int(row[1]) for row in rows if row[0] == "R"]
@@ -53,16 +62,26 @@ def compare(exe, data, run, end_level=1, end_score=3200):
                 errors.append(f"{snapshot.name}: missing indexed palette")
         codes = {"DRAW_TILE": (1, 3), "DRAW_XOR_SPRITE": (2, 2), "DRAW_PIC": (20, 2),
                  "DRAW_ERASE_DAVE": (22, 0), "DRAW_DAVE": (23, 2), "DRAW_LEVEL_VIEW": (25, 2),
-                 "DRAW_VIEW_BORDERS": (26, 0), "DRAW_SET_VIDEO_MODE": (27, 0), "DRAW_PRINT_STRING": (30, 0)}
+                 "DRAW_VIEW_BORDERS": (26, 0), "DRAW_SET_VIDEO_MODE": (27, 0), "DRAW_PRINT_STRING": (30, 0),
+                 "DRAW_CENTERED_WINDOW": (31, 2), "draw_text_window": (32, 4), "DrawChar": (34, 3)}
         draws = [list(map(int, row[1:])) for row in rows if row[0] == "D"]
+        # A logical score row is printed as four strings in the original:
+        # digits, initials, level and line break. The final frame and all
+        # 45 score bytes are compared independently below.
+        draws = [op for draw in draws for op in ([[draw[0], 30]] * 4 if draw[1] == 33 else [draw])]
         commands = []
         exits = 0
         for d in records("draws"):
             if d["routine"] == "WaitVBL":
                 exits += 1
             if d.get("top"):
-                code, count = codes[d["op"]]
+                code, count = codes[d["op"] or d["routine"]]
                 args = [d["x"], d["y"]] if code == 23 else [d["level"], d["scroll"]] if code == 25 else d["args"]
+                if code == 34 and end_level == 10:
+                    # The initials cursor uses the current text position.
+                    if args[:2] != [19, 10]:
+                        raise ValueError(f"Unexpected score cursor position {args}")
+                    args = [-1, -1, args[2]]
                 commands.append([exits, code] + args[:count])
         if not commands or exits != len(retraces) or len(draws) != len(commands):
             errors.append(f"Draw counts differ ({len(draws)}/{len(commands)})")
@@ -92,6 +111,8 @@ def compare(exe, data, run, end_level=1, end_score=3200):
                     errors.append(f"Tick {i+1} VGA mismatch")
         if errors:
             raise SystemExit(f"{len(errors)} mismatches\n" + "\n".join(errors[:12]))
+        if end_level == 10:
+            check_campaign(run, ticks, rows)
         print(f"Matched {len(actual)} tick heads ({len(fields)} fields), {len(expected)-1} VGA frames, {len(commands)} ordered draws, "
               f"{len(retraces)} waits, {len(sounds)} sound requests, {len(snapshots)} PNG palettes; "
               f"final level index {ticks[-1]['level']}, score {ticks[-1]['score']}")
@@ -99,4 +120,4 @@ def compare(exe, data, run, end_level=1, end_score=3200):
 
 if __name__ == "__main__":
     compare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]),
-            *(map(int, sys.argv[4:]) if len(sys.argv) > 4 else ()))
+            *map(int, sys.argv[4:6]), *sys.argv[6:])

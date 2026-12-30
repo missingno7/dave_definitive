@@ -274,16 +274,19 @@ int present_masked(present* p, int x, int y, int sprite, int mask) {
     return 1;
 }
 
+static int saved_pixel(const present& p, int x, int y) {
+    const auto& s = p.saved;
+    if (p.mode == DATA_MODE_VGA && s.y >= 166)
+        return uint16_t(p.vga_save_rows[s.y] + s.x + y * PRESENT_WIDTH + x);
+    return (s.y + y) * PRESENT_WIDTH + s.x + x;
+}
+
 static int save_under(struct present* p, int x, int y) {
     const present_image_meta* ma = image(p, shifted_id(p, p->dave_mask, x));
     struct present_saved* s = &p->saved;
     if (!ma || ma->pixel_count > PRESENT_SAVE_PIXELS)
         return 0;
-    /* SaveUnder indexes an original 200-word scanline table. A wrapped
-     * jump above the screen can index the following instructions as data;
-     * that layout-dependent case needs a separate semantic specification.
-     * Do not silently substitute a clipped/linear background for it. */
-    if (y < 0 || y + ma->height > PRESENT_HEIGHT)
+    if (y < 0 || y > UINT8_MAX)
         return 0;
     s->x = aligned_x(p, x);
     s->y = y;
@@ -293,9 +296,9 @@ static int save_under(struct present* p, int x, int y) {
     for (int sy = 0; sy < s->height; sy++) {
         for (int sx = 0; sx < s->width; sx++) {
             int at = sy * s->width + sx;
-            int source_x = s->x + sx;
+            int pixel = saved_pixel(*p, sx, sy);
             s->mask[at] = ma->pixels[at];
-            s->pixels[at] = (uint8_t)(read_pixel(p, source_x, y + sy) & ~ma->pixels[at]);
+            s->pixels[at] = (uint8_t)(read_pixel(p, pixel, 0) & ~ma->pixels[at]);
         }
     }
     return 1;
@@ -308,8 +311,12 @@ static void restore_under(struct present* p) {
     for (int y = 0; y < s->height; y++)
         for (int x = 0; x < s->width; x++) {
             int at = y * s->width + x;
-            write_pixel(p, s->x + x, s->y + y,
-                        (read_pixel(p, s->x + x, s->y + y) & s->mask[at]) | s->pixels[at]);
+            const int pixel = saved_pixel(*p, x, y);
+            const auto prior = read_pixel(p, pixel, 0);
+            const auto restored = uint8_t((prior & s->mask[at]) | s->pixels[at]);
+            if (s->y >= 166 && prior != restored && pixel < PRESENT_PIXELS)
+                p->tile_changes.push_back({p->draw_index, pixel, uint8_t(prior ^ restored)});
+            write_pixel(p, pixel, 0, restored);
         }
 }
 
@@ -610,12 +617,13 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
         p->player_visible = false;
         return 1;
     case DRAW_DAVE:
-        // The jump counter wraps to the top of the byte range before
-        // entering the tube. No rows intersect the visible playing area.
-        if (b >= PRESENT_HEIGHT && b <= UINT8_MAX) {
+        // A fall through the floor (level 8) and a jump through the ceiling
+        // can both wrap the byte-sized Y coordinate. DrawMasked clips at
+        // PLAY_BOTTOM, but VGA still restores the masked background.
+        if (b >= 166 && b <= UINT8_MAX) {
             p->saved.valid = 0;
             p->player_visible = false;
-            return 1;
+            return p->mode != DATA_MODE_VGA || save_under(p, a, b);
         }
         if (!save_under(p, a, b) || !present_masked(p, a, b, p->dave_sprite, p->dave_mask))
             return 0;
@@ -680,10 +688,11 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
 }
 
 int present_frame(struct present* p, const struct frame_output* out, unsigned* failed_command) {
-    for (unsigned i = 0; i < out->n_draws; i++)
-        if (!present_apply(p, &out->draws[i], out)) {
+    p->tile_changes.clear();
+    for (p->draw_index = 0; p->draw_index < out->n_draws; ++p->draw_index)
+        if (!present_apply(p, &out->draws[p->draw_index], out)) {
             if (failed_command)
-                *failed_command = i;
+                *failed_command = p->draw_index;
             return 0;
         }
     return 1;

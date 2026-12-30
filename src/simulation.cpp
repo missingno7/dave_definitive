@@ -20,10 +20,11 @@ void Simulation::advance(frame_input input) {
     input.sound_busy = static_cast<std::uint8_t>(sound_busy(sound_.get()) != 0);
     game_step_observed(&state, resources_, &input, &out, observer, observer_context);
 
-    // The DOS title counter was never initialized. The boot measurements fix its
-    // presentation-only phase on the first title visit in each adapter mode.
-    if (!steps && state.mode == MODE_TITLE && state.seq.attract.pc)
-        state.seq.attract.j = config.video_mode == 2 ? 0 : 2;
+    // DOS increments an uninitialized DI (CS:08B9). Apply the observed
+    // adapter phase at the first title wait, including after score entry.
+    auto& title = state.seq.attract;
+    if (state.mode == MODE_TITLE && title.pc == 2 && title.i == 0 && title.k == 0)
+        title.j = config.video_mode == 2 ? 0 : 2;
 
     const auto elapsed = std::uint64_t(out.retraces) + out.idle_retraces;
     steps += elapsed;

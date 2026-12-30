@@ -33,10 +33,10 @@ module.exports = function(emit) {
             p(front?'M-14 -9L10 -10':'M5 -10L32 -10','none','#ffb17a',1.6);
         return hair+cheek+cap+visor;
     }
-    function limb(x,y,k,l,a,b,leg,far,dir) {
+    function limb(x,y,k,l,a,b,leg,far,dir,shoeScale=1) {
         const tube='M'+x+' '+y+'L'+k+' '+l+'L'+a+' '+b;
         return p(tube,'none',ink,leg?19:15)+p(tube,'none',leg?(far?'#1254a5':g('pants')):(far?'#e6845b':g('skin')),leg?13:9)+
-            (leg?tr(a,b,group('scale('+dir+' 1)',p('M-9 -4L6 -6L17 0Q22 9 10 9H-10Z',g('shoe'))+
+            (leg?tr(a,b,group('scale('+(dir*shoeScale)+' 1)',p('M-9 -4L6 -6L17 0Q22 9 10 9H-10Z',g('shoe'))+
                 p('M-9 5H16','none','#f8ffff',4)+p('M3 -3L1 0M8 -2L6 0','none','#fff',2))):
                 o(a,b,8,7,g('skin'),ink,3)+o(a-2,b-2,3,2,'#ffdea0'));
     }
@@ -51,7 +51,11 @@ module.exports = function(emit) {
             if(jet) return limb(x,waist,20+x,93,26+x,103,true,side<0,1);
             if(jump) return limb(x,waist,x+side*15,89-side*7,x+side*29,103-side*5,true,side<0,side);
             if(back||front) return limb(x,waist,x*2,98+s*6,x*2.7,117+Math.min(s*14,0),true,false,side);
-            return limb(x,waist,x+s*15+7,99,x+s*24,117-(s<0?8:step===1&&side<0?10:0),true,side<0,1);
+            // The original has a passing pose between opposite grounded strides.
+            const stride=step===1?14:26, lead=step===2?-1:1;
+            const footX=side*stride*lead, footY=step===1||footX>0?117:110;
+            const kneeX=side*7+(footX-side*7)*.45;
+            return limb(x,waist,kneeX,99,footX,footY,true,side<0,1,.8);
         };
         function arm(side){
             const x=side*12,s=side*d;

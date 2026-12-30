@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from route_input import samples
+from route_input import check_campaign, samples
 
 FIELDS = ("game_state score lives level player_x player_y view_column dave_state game_over "
           "has_gun got_trophy has_jetpack jetpack_fuel level_done death_timer input_dir dave_facing").split()
@@ -47,6 +47,8 @@ def compare(exe, data, run, end_level=1, end_score=3200):
                     break
         if errors:
             raise SystemExit("\n".join(errors[:12]))
+        if end_level == 10:
+            check_campaign(run, ticks, rows)
         print(f"Logic only: matched {len(state)} tick heads, {len(retraces)} waits, {len(sounds)} sounds; "
               f"final level index {ticks[-1]['level']}, score {ticks[-1]['score']}")
 

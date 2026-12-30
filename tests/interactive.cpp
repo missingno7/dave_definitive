@@ -42,7 +42,7 @@ static void save_color_strip(const std::filesystem::path& path, int width, int h
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO))
+    if (argc != 2 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))
         return 2;
     client::SDLGuard guard;
     Options opt;
@@ -84,8 +84,143 @@ int main(int argc, char** argv) {
         CHECK(keyboard.session->state.mode == MODE_PLAY);
     }
     client::Window w(opt);
+    // Use SDL's virtual joystick API to exercise the device event path.
+    SDL_VirtualJoystickDesc virtual_desc{};
+    SDL_INIT_INTERFACE(&virtual_desc);
+    virtual_desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    virtual_desc.nbuttons = 5;
+    virtual_desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_START) |
+                               (1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT) |
+                               (1u << SDL_GAMEPAD_BUTTON_EAST) |
+                               (1u << SDL_GAMEPAD_BUTTON_SOUTH) |
+                               (1u << SDL_GAMEPAD_BUTTON_WEST);
+    virtual_desc.name = "Dave Definitive interactive test gamepad";
+    const SDL_JoystickID virtual_id = SDL_AttachVirtualJoystick(&virtual_desc);
+    CHECK(virtual_id != 0);
+    char guid[33]{};
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(virtual_id), guid, sizeof(guid));
+    const std::string mapping = std::string(guid) +
+                                ",Dave Definitive interactive test gamepad,dpright:b0,start:b1,b:b2,a:b3,x:b4";
+    CHECK(SDL_SetGamepadMapping(virtual_id, mapping.c_str()));
+    SDL_Event device{};
+    device.type = SDL_EVENT_GAMEPAD_ADDED;
+    device.gdevice.which = virtual_id;
+    w.event(device);
+    CHECK(w.pads.slot(virtual_id) >= 0);
+    SDL_Joystick* joystick = SDL_OpenJoystick(virtual_id);
+    CHECK(joystick);
+    auto pump_device_events = [&] {
+        SDL_PumpEvents();
+        bool mapped_button = false;
+        SDL_Event polled{};
+        while (SDL_PollEvent(&polled)) {
+            if (polled.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+                polled.gbutton.which == virtual_id &&
+                polled.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT)
+                mapped_button = true;
+            w.event(polled);
+        }
+        return mapped_button;
+    };
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 0, true));
+    CHECK(pump_device_events());
+    CHECK(w.controls.sample(w.session->config).dir == DIR_E);
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 0, false));
+    pump_device_events();
+    CHECK(w.controls.sample(w.session->config).dir == DIR_NONE);
+
+    // Up (jump), Fire and Jetpack must survive simultaneous button presses.
+    for (int button : {3, 4, 2}) {
+        CHECK(SDL_SetJoystickVirtualButton(joystick, button, true));
+        pump_device_events();
+    }
+    const auto combined = w.controls.sample(w.session->config);
+    CHECK(combined.dir == DIR_N && combined.fire && combined.jump);
+    for (int button : {3, 4, 2}) {
+        CHECK(SDL_SetJoystickVirtualButton(joystick, button, false));
+        pump_device_events();
+    }
+    const auto released = w.controls.sample(w.session->config);
+    CHECK(released.dir == DIR_NONE && !released.fire && !released.jump);
+
+    const auto pad_menu_step = w.session->steps;
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 1, true));
+    pump_device_events();
+    CHECK(w.menu && w.session->steps == pad_menu_step);
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 1, false));
+    pump_device_events();
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 2, true));
+    pump_device_events();
+    CHECK(!w.menu);
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 2, false));
+    pump_device_events();
+
+    // A held direction must be cleared when SDL reports device removal.
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 0, true));
+    pump_device_events();
+    CHECK(w.controls.sample(w.session->config).dir == DIR_E);
+    SDL_CloseJoystick(joystick);
+    CHECK(SDL_DetachVirtualJoystick(virtual_id));
+    SDL_PumpEvents();
+    SDL_Event removed{};
+    bool removed_event = false;
+    while (SDL_PollEvent(&removed)) {
+        removed_event |= removed.type == SDL_EVENT_GAMEPAD_REMOVED && removed.gdevice.which == virtual_id;
+        w.event(removed);
+    }
+    CHECK(removed_event);
+    CHECK(w.pads.slot(virtual_id) < 0);
+    CHECK(w.controls.sample(w.session->config).dir == DIR_NONE);
     CHECK(w.frame_scale == def::FrameScale::fit);
     CHECK(w.hd);
+    SDL_Event finger{};
+    finger.type = SDL_EVENT_FINGER_DOWN;
+    finger.tfinger.windowID = SDL_GetWindowID(w.display.window());
+    finger.tfinger.touchID = 1;
+    finger.tfinger.fingerID = 123;
+    finger.tfinger.x = 0.90f;
+    finger.tfinger.y = 0.35f;
+    w.event(finger);
+    CHECK(w.menu);
+    const auto touch_menu_step = w.session->steps;
+    w.frame(200000000);
+    CHECK(w.session->steps == touch_menu_step);
+    finger.type = SDL_EVENT_FINGER_UP;
+    w.event(finger);
+    SDL_Event close_menu{};
+    close_menu.type = SDL_EVENT_KEY_DOWN;
+    close_menu.key.scancode = SDL_SCANCODE_ESCAPE;
+    close_menu.key.down = true;
+    w.event(close_menu);
+    CHECK(!w.menu);
+    close_menu.type = SDL_EVENT_KEY_UP;
+    close_menu.key.down = false;
+    w.event(close_menu);
+    // The stick and Fire are independent fingers. Losing one contact must
+    // release that action without leaving a stuck key or stopping movement.
+    auto contact = [&](Uint32 type, SDL_FingerID id, float x, float y) {
+        finger.type = type;
+        finger.tfinger.fingerID = id;
+        finger.tfinger.x = x;
+        finger.tfinger.y = y;
+        w.event(finger);
+    };
+    auto touch_sample = [&] {
+        frame_input input{};
+        input.dir = DIR_NONE;
+        w.touch.apply(input);
+        return input;
+    };
+    contact(SDL_EVENT_FINGER_DOWN, 41, .15f, .65f);
+    contact(SDL_EVENT_FINGER_MOTION, 41, .28f, .65f);
+    contact(SDL_EVENT_FINGER_DOWN, 42, .90f, .55f);
+    auto moving = touch_sample();
+    CHECK(moving.dir == DIR_E && moving.fire);
+    contact(SDL_EVENT_FINGER_CANCELED, 42, .90f, .55f);
+    moving = touch_sample();
+    CHECK(moving.dir == DIR_E && !moving.fire);
+    contact(SDL_EVENT_FINGER_UP, 41, .28f, .65f);
+    CHECK(touch_sample().dir == DIR_NONE);
     // Select the player's frame before the first scene draw caches its art.
     w.hd = false;
     auto press = [&](SDL_Scancode key, bool down) {

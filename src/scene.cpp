@@ -68,8 +68,25 @@ void GameScene::tile_overlaps(const Session& s) {
             live.clear();
             overlaps_.clear();
             covered_.clear();
+            repainted_.clear();
             column = c.op == DRAW_LEVEL_VIEW ? c.b : -1;
+            if (column >= 0)
+                for (int y = 0; y < LEVEL_ROWS; ++y)
+                    for (int x = 0; x < VIEW_COLUMNS; ++x)
+                        tiles_[y][column + x] = uint8_t(s.out.views[c.c][y][x]);
         } else if (c.op == DRAW_ERASE_DAVE) {
+            // Even a clipped VGA pose saves background. A tile that
+            // animated underneath it can retain bits from the prior frame.
+            for (const auto& change : p.tile_changes) {
+                if (change.draw != i || column < 0) continue;
+                const int y = change.pixel / PRESENT_WIDTH, x = change.pixel % PRESENT_WIDTH;
+                if (y < 16 || y >= 166) continue;
+                const int row = y / 16 - 1, col = column + x / 16;
+                const auto* base = s.art().find(key(p.mode, tiles_[row][col]));
+                if (!base) throw std::runtime_error("Missing native background");
+                auto& tile = overlaps_.try_emplace(100 + row * LEVEL_COLS + col, *base).first->second;
+                tile.pixels[(y % 16) * 16 + x % 16] ^= change.delta;
+            }
             // The previous pose concealed parts of any XOR actors
             // already present. Restore their saved bits, even if a shot
             // or explosion changed before this erase.
@@ -92,10 +109,12 @@ void GameScene::tile_overlaps(const Session& s) {
             }
             player.reset();
             covered_.clear();
+            repainted_.clear();
         } else if (column >= 0 && c.op == DRAW_DAVE && p.player_visible &&
                    c.a == p.player_x && c.b == p.player_y) {
             player = Stamp{key(p.mode, p.player_image, p.player_mask), c.a, c.b};
             covered_ = hidden(*player);
+            repainted_.clear();
         } else if (column >= 0 && c.op == DRAW_XOR_SPRITE && c.c < SPRITE_STATUS) {
             const Stamp stamp{key(p.mode, present_sprite_id(&p, c.c, c.d)), c.a, c.b};
             if (!std::erase(live, stamp)) live.push_back(stamp);
@@ -127,16 +146,30 @@ void GameScene::tile_overlaps(const Session& s) {
                     if (!prior || prior->pixels.size() != tile->pixels.size())
                         throw std::runtime_error("Missing native tile before player restore");
                     auto& cell = overlaps_.try_emplace(slot, *tile).first->second;
+                    const auto* pose = s.art().find(uint32_t(player->asset) + (player->x & shift_mask) / 2);
+                    if (!pose || pose->pixels.size() != mask->pixels.size())
+                        throw std::runtime_error("Missing native player pose");
+                    if (repainted_.empty()) {
+                        repainted_ = covered_;
+                        repainted_.resize(mask->pixels.size());
+                    }
                     for (int y = std::max(0, dy); y < std::min(16, dy + mask->height); ++y)
                         for (int x = std::max(0, dx); x < std::min(16, dx + mask->width); ++x) {
                             const int at = 16 * y + x;
                             const auto bits = mask->at(x - dx, y - dy);
-                            cell.pixels[at] = (cell.pixels[at] & bits) | (prior->pixels[at] & ~bits);
+                            // A tile copy wins until Dave moves. The subsequent
+                            // erase still restores the original saved bits.
+                            const int local = (y - dy) * mask->width + x - dx;
+                            const auto pixel = cell.pixels[at];
+                            repainted_[local] = pixel ^ ((pixel & bits) | pose->pixels[local]);
+                            cell.pixels[at] = (pixel & bits) | (prior->pixels[at] & ~bits);
                         }
                 }
             }
             if (auto it = overlaps_.find(slot); it != overlaps_.end() && it->second.pixels == tile->pixels)
                 overlaps_.erase(it);
+            // A second erase can follow this tile in the same retrace.
+            tiles_[c.b][column + c.a] = uint8_t(c.c);
         }
     }
 }
@@ -165,13 +198,9 @@ void GameScene::publish(const Session& s) {
             cut |= level_ != c.a || column_ < 0 || std::abs(column_ - c.b) > 1;
             column_ = c.b;
             level_ = c.a;
-            for (int y = 0; y < LEVEL_ROWS; y++)
-                for (int x = 0; x < VIEW_COLUMNS; x++)
-                    tiles_[y][column_ + x] = uint8_t(s.out.views[c.c][y][x]);
             change = true;
         } else if (c.op == DRAW_TILE && !p.page.window && column_ >= 0 && unsigned(c.a) < VIEW_COLUMNS &&
                    unsigned(c.b) < LEVEL_ROWS) {
-            tiles_[c.b][column_ + c.a] = uint8_t(c.c);
             change = true;
         }
     }

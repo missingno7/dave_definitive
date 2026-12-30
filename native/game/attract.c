@@ -18,9 +18,9 @@
  *    it is 2, kept as the named constant below;
  *  - `time(NULL)` is an input (state-model D7): io->clock, Borland time_t;
  *    srand takes its low 16 bits;
- *  - the title animation counter j is an uninitialised stack word in the
- *    original (U-R5, open); it only selects which of the two animated title
- *    tiles' 4 frames is drawn. Its start value is TITLE_J_START here.
+ *  - the original increments an uninitialised DI at CS:08B9 to select
+ *    the frames of two title tiles. Simulation::advance applies the
+ *    measured adapter phase at the first wait of each title visit.
  *  - handle_menu_key is polled every 6 retraces on the title, and every
  *    retrace on the scores screen; its continuation resumes this same loop.
  */
@@ -32,7 +32,7 @@
 #define SCORES_RETRACES 1000
 #define TITLE_STEPS 200
 #define TITLE_RETRACES_PER_STEP 6
-#define TITLE_J_START 0              /* U-R5: unknown in the original */
+#define TITLE_J_START 0              /* fallback for callers without an adapter */
 /* offsets[5], read past the table (U-M1 item 4), is 0x2002: demo_byte reads it from resources.demo_overrun */
 
 /* *(char far *)(g_demo_data + pos): signed bytes of the bank */

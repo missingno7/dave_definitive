@@ -3,7 +3,7 @@
 module.exports = function (emit) {
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   for (let code=0; code<128; ++code) {
-    if ((code < 32 && !(code >= 1 && code <= 9) && code !== 15) || code === 127) continue;
+    if ((code < 32 && !(code >= 1 && code <= 12) && code !== 15) || code === 127) continue;
     const ch = code < 32 ? '' : String.fromCharCode(code);
     const plain = ch===' ' || !ch;
     // Text is drawn in a vector viewBox and rasterized by the pack builder at 8x.
@@ -18,11 +18,16 @@ module.exports = function (emit) {
       '<path d="'+d+'" stroke="#73a5bd" stroke-width=".76" fill="none"/>'+
       '<path d="'+d+'" stroke="#e9f4f6" stroke-width=".25" fill="none"/>');
     if (frame[code]) normal = frame[code];
-    if (code===9) normal = '<rect x="1.1" y="1.1" width="5.8" height="5.8" rx="1" fill="#ed3dd8" stroke="#72168a" stroke-width=".65"/><path d="M2 2H6V3H2Z" fill="#ffbcfb" opacity=".85"/>';
+    const cursor = code >= 9 && code <= 12;
+    if (cursor) normal = '<circle cx="4" cy="4" r="3" fill="#8b198e" stroke="#4d145d" stroke-width=".7"/>'+
+      '<circle cx="4" cy="4" r="2.05" fill="#ee48df"/><g transform="rotate('+((code-9)*90)+' 4 4)">'+
+      '<path d="M2.2 2.8Q3.4 1.7 5.1 2.2" fill="none" stroke="#ffd0fc" stroke-width=".65" stroke-linecap="round"/>'+
+      '<circle cx="5.5" cy="5.5" r=".5" fill="#fff"/></g>';
     if (code===15) normal = '<path d="M4 0.6L6.9 6.7L4 5.2L1.1 6.7Z" fill="url(#ink)" stroke="#061020" stroke-width=".75" stroke-linejoin="round"/><path d="M4 5.2L6.4 7.4" stroke="#fff1bb" stroke-width=".7"/>';
     let inverse = normal.replace("url(#ink)", "#f5faff");
     if (frame[code]) inverse = frame[code].replace('#73a5bd','#c7a364');
-    if (code===9) inverse = '<rect x="1.1" y="1.1" width="5.8" height="5.8" rx="1" fill="#42dfb7" stroke="#145c58" stroke-width=".65"/><path d="M2 2H6V3H2Z" fill="#d5fff0" opacity=".9"/>';
+    if (cursor)
+      inverse = normal.replaceAll('#ee48df','#42dfb7').replaceAll('#8b198e','#145c58').replaceAll('#4d145d','#103e43').replaceAll('#ffd0fc','#d5fff0');
     if (code===15) inverse = '<path d="M4 0.6L6.9 6.7L4 5.2L1.1 6.7Z" fill="#122440" stroke="#ffe49a" stroke-width=".75" stroke-linejoin="round"/><path d="M4 5.2L6.4 7.4" stroke="#ffe49a" stroke-width=".7"/>';
     const defs = '<defs><linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff5d5"/><stop offset=".48" stop-color="#f3d996"/><stop offset="1" stop-color="#d7a950"/></linearGradient><linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffeab2"/><stop offset=".5" stop-color="#d3a94f"/><stop offset="1" stop-color="#83602c"/></linearGradient><linearGradient id="metal" x2="0" y2="1"><stop stop-color="#f0f7fa"/><stop offset=".32" stop-color="#879bad"/><stop offset=".68" stop-color="#34465c"/><stop offset="1" stop-color="#d7e5ec"/></linearGradient></defs>';
     emit(`font/normal/${code}`, 8, 8, defs + normal);

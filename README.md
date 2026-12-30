@@ -37,7 +37,7 @@ Put your game files in `dist/Dave/gamedata`. The default build uses classic art.
 
 ## Preview status
 
-The tests exercise all ten level starts, transitions, the ending and high scores. The longest continuous comparison with DOS reaches the level 5 warp and returns. A complete run through the ending and sample-accurate audio remain unverified.
+One continuous keyboard run matched the DOS VGA game through all ten levels, the level 5 warp, the ending and high-score entry. It finished with 53,550 points and three lives. The [verification results](docs/DEVELOPMENT.md) cover that route, including the original image at each gameplay tick. Full CGA and EGA runs and sample-accurate sound remain unverified.
 
 ## License
 

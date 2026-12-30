@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <definitive/settings_file.hpp>
+#include <definitive/bytes.hpp>
 #include <definitive/spatial.hpp>
 #include <stdexcept>
 
@@ -45,6 +46,20 @@ Session::Session(const fs::path& dir, settings cfg, const fs::path& path, bool r
     if ((render_pcm && !speaker) ||
         !present_init(&screen, &data.presentation, &data.constants, unsigned(cfg.video_mode - 1), &art_))
         throw std::runtime_error("Native presentation initialization failed");
+    // tiles.asm indexes VgaRowOfs with a byte-sized Y. Beyond the 200
+    // normal rows, the original uses the next 56 words as offsets too.
+    // Decode the bounded lookup once from the same revision as the art.
+    const def::ByteView exe{data.unpacked_exe, data.unpacked_exe_size};
+    const auto word = [&](std::size_t offset) {
+        const auto bytes = def::checked_span(exe, offset, 2);
+        return uint16_t(bytes[0] | (unsigned(bytes[1]) << 8));
+    };
+    const auto rows = 16u * word(8) + 0x7e5a + 2 * PRESENT_HEIGHT * sizeof(uint16_t);
+    for (unsigned y = 0; y < screen.vga_save_rows.size(); ++y) {
+        screen.vga_save_rows[y] = word(rows + 2 * y);
+        if (y < PRESENT_HEIGHT && screen.vga_save_rows[y] != y * PRESENT_WIDTH)
+            throw std::runtime_error("Unrecognized VGA background row table");
+    }
     // All indexed art now lives in the catalog. Keep the borrowed speaker bank alive.
     const auto bank = data.presentation.sounds;
     data.presentation.sounds = {};

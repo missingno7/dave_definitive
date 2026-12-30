@@ -34,6 +34,12 @@ struct present {
     int16_t win_x1 = 0, win_y1 = 0, win_x2 = 0, win_y2 = 0;
     int dave_sprite = 0, dave_mask = 0;
     present_saved saved{};
+    // VGA background saves can address a different visible row while
+    // Dave himself is vertically clipped. Only changed bits affect tiles.
+    std::array<uint16_t, 256> vga_save_rows{};
+    struct TileChange { unsigned draw; int pixel; uint8_t delta; };
+    std::vector<TileChange> tile_changes;
+    unsigned draw_index = 0;
     PageArt page;
     bool player_visible = false;
     int player_x = 0, player_y = 0, player_image = 0, player_mask = 0;

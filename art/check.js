@@ -27,6 +27,11 @@ async function inspect() {
         return value.bytes;
     };
     for(let i=0;i<53;i++) sprite(i);
+    for(const style of ['normal','inverse']){
+        const frames=Array.from({length:4},(_,i)=>sprite(`font/${style}/${i+9}`,8,8));
+        for(let i=0;i<frames.length;i++) for(let j=0;j<i;j++)
+            assert(!frames[i].equals(frames[j]),`Repeated ${style} cursor frames ${i+9} and ${j+9}`);
+    }
     for(const id of [53,54,55,56,57,58,59,67,68,71,72,73,77,78,79,80,81,82]) sprite(id,20,16);
     for(const id of [53,57,71,73,77,80]) assert(sprite('help/'+id,20,16).equals(sprite(id,20,16)));
     const columns=[[28,20],[24,20],[24,21],[24,22],[18,8],[16,12],[16,16],[16,20]];

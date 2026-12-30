@@ -1,8 +1,9 @@
 """Reconstruct held keys and same-retrace taps from a DOS oracle capture."""
+from itertools import groupby
 from pathlib import Path
 
 
-KEYS = ("space", "right", "pageup", "left", "up", "lalt", "lctrl", "down", "home", "end")
+KEYS = ("space", "right", "pageup", "left", "up", "lalt", "lctrl", "down", "home", "end", "enter")
 
 
 def samples(run, retraces):
@@ -41,3 +42,20 @@ def samples(run, retraces):
         previous_ms = current_ms
     # Keep one integer per sample. Old held-only streams still work.
     return [0, *(down | (tap << 16) for down, tap in zip(held, taps, strict=True))]
+
+
+def check_campaign(run, ticks, rows):
+    # The bonus in level 5 reuses level 2. Require the complete detour,
+    # every normal trophy, the win marker and a return to the title.
+    groups = [(key, list(group)) for key, group in groupby(
+        ticks, key=lambda t: (t["level"], t["in_warp_zone"]))]
+    route = [(i, 0) for i in range(5)] + [(1, 1)] + [(i, 0) for i in range(4, 11)]
+    if [key for key, _ in groups] != route or ticks[-1]["game_state"] != 3:
+        raise ValueError("Incomplete campaign or missing return to title")
+    for level in range(10):
+        if not any(t["got_trophy"] for key, group in groups if key == (level, 0) for t in group):
+            raise ValueError(f"No trophy on level {level + 1}")
+    scores = [bytes(map(int, row[1:])) for row in rows if row[0] == "H"]
+    if len(scores) != 1 or scores[0] != (run / "game" / "DSCORES.DAV").read_bytes():
+        raise ValueError("Saved score table differs from DOS")
+    print("All ten levels, level 5 warp and saved score table match")

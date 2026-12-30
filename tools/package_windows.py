@@ -59,7 +59,7 @@ def collect(stage, args):
         if asset.is_symlink() or asset.read_bytes() != (ROOT / "art/out/vga" / key).read_bytes():
             raise ValueError(f"Unverified art file: {key}")
         entries["hd/vga/" + key] = asset
-    if sum(name.endswith(".png") for name in entries) != 384:
+    if sum(name.endswith(".png") for name in entries) != 390:
         raise ValueError("Unexpected Aqueduct HD image count")
     return match[1], entries
 

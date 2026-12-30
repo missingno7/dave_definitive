@@ -26,6 +26,7 @@ std::vector<std::uint8_t> read_file(const char* path) {
 
 std::uint16_t bios_word(int scan) {
     if (scan == 29 || scan == 56) return 0;
+    if (scan == 28) return 0x1c0d;
     return scan == 57 ? 0x3920 : static_cast<std::uint16_t>(scan << 8);
 }
 
@@ -35,8 +36,8 @@ struct Inputs {
     int prior{};
 
     frame_input sample(settings& config, int flags, int taps, std::uint32_t seconds) {
-        constexpr int scans[] = {57, 77, 73, 75, 72, 56, 29, 80, 71, 79};
-        constexpr int bits[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512};
+        constexpr int scans[] = {57, 77, 73, 75, 72, 56, 29, 80, 71, 79, 28};
+        constexpr int bits[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024};
         for (int i = 0; i < int(std::size(scans)); ++i) {
             if (!(flags & bits[i]))
                 down[scans[i]] = 0;
@@ -115,15 +116,30 @@ int main(int argc, char** argv) {
         Inputs inputs;
         snapshot(log, simulation.state, 0);
         int sample = 0;
+        std::uint64_t retrace = 0;
         while (std::cin >> sample) {
-            auto input = inputs.sample(simulation.config, sample & 0xffff, sample >> 16, 0);
-            Trace trace{log, simulation.steps};
-            simulation.observer = observe;
-            simulation.observer_context = &trace;
-            simulation.advance(input);
-            simulation.observer = nullptr;
-            simulation.observer_context = nullptr;
-            inputs.consume(simulation.out);
+            for (int idle = 0;; ++idle) {
+                auto input = inputs.sample(simulation.config, sample & 0xffff, idle ? 0 : sample >> 16, 0);
+                Trace trace{log, retrace};
+                simulation.observer = observe;
+                simulation.observer_context = &trace;
+                simulation.advance(input);
+                simulation.observer = nullptr;
+                simulation.observer_context = nullptr;
+                inputs.consume(simulation.out);
+                if (simulation.out.scores_dirty) {
+                    log << "H";
+                    for (const auto& entry : simulation.state.score_file) {
+                        const auto* bytes = reinterpret_cast<const unsigned char*>(&entry);
+                        for (std::size_t i = 0; i < sizeof entry; ++i) log << ' ' << int(bytes[i]);
+                    }
+                    log << '\n';
+                }
+                if (simulation.out.retraces == 1) break;
+                if (simulation.out.idle_retraces != 1 || idle >= 600)
+                    throw std::runtime_error("Expected a bounded sound wait before the next retrace");
+            }
+            ++retrace;
             log << "R " << simulation.state.seq.tick_heads + 1 << '\n';
         }
         return log ? 0 : 1;

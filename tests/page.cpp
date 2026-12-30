@@ -20,6 +20,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     auto& s = *w.session;
     auto& g = s.state;
     auto& p = s.screen;
+
     // Test art is generated in a new private directory, never in the
     // installed pack. Register every observed page binding before first use.
     const std::string mode_name = std::array{"cga", "ega", "vga"}[mode - 1];
@@ -146,6 +147,26 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     check("start");
     for (int i = 0; i < 24; ++i) step(DIR_E);
     check("walking");
+    // Escape uses the original four-glyph spinner. Exercise every source frame
+    // and require a matching high-resolution replacement in the real pack.
+    step(DIR_NONE, 0x011b);
+    std::set<unsigned> quit_cursor_frames;
+    for (int tick = 0; tick < 24; ++tick) {
+        step(DIR_NONE);
+        for (const auto& glyph : p.page.overlay.objects) {
+            const auto stem = PageArt::stem(glyph.asset);
+            constexpr std::string_view prefix = "font/normal/";
+            if (stem.starts_with(prefix)) {
+                const auto frame = unsigned(std::stoi(stem.substr(prefix.size())));
+                if (frame >= 9 && frame <= 12) quit_cursor_frames.insert(frame);
+            }
+        }
+        check("quit cursor");
+    }
+    CHECK((quit_cursor_frames == std::set<unsigned>{9, 10, 11, 12}));
+    step(DIR_NONE, 0x314e);
+    for (int i = 0; i < 40 && g.seq.menu.pc; ++i) step(DIR_NONE);
+    CHECK(!g.seq.menu.pc);
     // The full-screen panel, help pages and pause are entered through
     // the same sampled keys as live play.
     auto open = [&](int key) {
@@ -310,6 +331,39 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             if (!g.seq.warp.pc) break;
         }
         CHECK(g.level.in_warp_zone && g.level.warp_return == level && g.level.warp_used[level]);
+    }
+    if (mode == 3) {
+        // A clipped jump can save lava near the bottom of the display.
+        // Recreate the command order at the level 9 ceiling without a DOS log.
+        g.seq = {};
+        g.seq.stepping = 1;
+        s.out = {};
+        init_game_state(&g, &s.out);
+        g.mode = MODE_PLAY;
+        load_level(&g, &r, &s.out);
+        redraw_screen(&g, &io, &s.out);
+        out_draw(&s.out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
+        out_draw(&s.out, DRAW_SET_DAVE_SPRITE, -3, 0, 0, 0);
+        out_draw(&s.out, DRAW_TILE, 16, 9, 7, 0);
+        apply();
+        out_draw(&s.out, DRAW_DAVE, 179, 233, 0, 0);
+        out_draw(&s.out, DRAW_TILE, 16, 9, 8, 0);
+        apply();
+        CHECK(!p.player_visible);
+        check("clipped jump");
+        out_draw(&s.out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
+        apply();
+        CHECK(!p.tile_changes.empty());
+        check("clipped restore");
+
+        // A visible pose may also be overpainted by a tile before it moves.
+        out_draw(&s.out, DRAW_DAVE, 64, 96, 0, 0);
+        out_draw(&s.out, DRAW_TILE, 4, 5, 28, 0);
+        apply();
+        check("tile over player");
+        out_draw(&s.out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
+        apply();
+        check("tile after erase");
     }
     // Start from each map and run normal retrace steps including movement,
     // fire input, jumps, enemy actions and any resulting deaths.
