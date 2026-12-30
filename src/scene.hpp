@@ -23,6 +23,26 @@ class GameScene {
 public:
     const auto& covered() const { return covered_; }
     const auto& overlaps() const { return overlaps_; }
+    // Inspect the published view. Offscreen cells can still belong to an older level.
+    enum class Join { None, Submerged, Left, Right, Both };
+    Join join(unsigned slot) const {
+        if (slot < 100 || slot >= 100 + LEVEL_ROWS * LEVEL_COLS)
+            return Join::None;
+        const int x = (slot - 100) % LEVEL_COLS, y = (slot - 100) / LEVEL_COLS;
+        const int id = tiles_[y][x];
+        auto water = [](int v) { return v >= 36 && v <= 40; };
+        if (water(id) && y && water(tiles_[y - 1][x]))
+            return Join::Submerged;
+        if (id != 29)
+            return Join::None;
+        auto beam = [&](int col) {
+            if (col < column_ || col >= column_ + VIEW_COLUMNS)
+                return false;
+            return tiles_[y][col] == 30 || tiles_[y][col] == 31;
+        };
+        bool left = beam(x - 1), right = beam(x + 1);
+        return left ? (right ? Join::Both : Join::Left) : (right ? Join::Right : Join::None);
+    }
     bool ready() const { return ready_; }
     bool has_world() const { return world_; }
     static uint64_t explosion_clip(unsigned mode);

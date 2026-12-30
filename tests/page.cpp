@@ -8,7 +8,8 @@
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(#expr); } while (0)
 
 namespace {
-void exercise(const fs::path& data, int mode, std::ostream* manifest) {
+void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::path& pack_root = {}) {
+    const bool real_pack = !pack_root.empty();
     Options opts;
     opts.data = data;
     opts.video = mode;
@@ -25,7 +26,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest) {
     const auto pack = fs::current_path() / ("page-art-" + mode_name + "-" +
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(pack));
-    w.packs.at(p.mode) = pack;
+    w.packs.at(p.mode) = real_pack ? pack_root / mode_name : pack;
     struct Markers {
         fs::path directory;
         std::set<std::string> stems;
@@ -57,9 +58,11 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest) {
     unsigned replacements = 0, xor_draws = 0;
     unsigned compared = 0;
     auto check = [&](const char* label, bool hud_only = false) {
-        prepare(p.page.hud);
-        prepare(p.page.tiles);
-        prepare(p.page.overlay);
+        if (!real_pack) {
+            prepare(p.page.hud);
+            prepare(p.page.tiles);
+            prepare(p.page.overlay);
+        }
         std::vector<def::InspectedPart> parts;
         w.render_level({0, 0, 320, 200}, &parts);
         CHECK(!parts.empty());
@@ -98,13 +101,26 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest) {
             const auto stem = page ? PageArt::stem(a.asset) : std::to_string(std::uint16_t(a.asset));
             ++usage[{stem, int(a.size.width), int(a.size.height)}];
             if (parts[i].source == "indexed XOR") ++xor_draws;
-            if (page) {
+            if (real_pack) {
+                const auto& part = hd[i];
+                const auto source = a.animation ? "clip" : "image";
+                if (a.animation) CHECK(part.frames == 12);
+                const bool joined = w.scene.has_world() && !page &&
+                                    w.scene.join(a.id.slot) != GameScene::Join::None;
+                if (part.source != (joined ? "joined tile" : source) || part.tex_width != 8 * a.size.width ||
+                    part.tex_height != 8 * a.size.height) {
+                    std::cerr << label << " " << stem << " got " << part.source << " "
+                              << part.tex_width << 'x' << part.tex_height << " " << part.reason << '\n';
+                    throw std::runtime_error("Incomplete HD pack");
+                }
+                ++replacements;
+            } else if (page) {
                 CHECK(hd[i].source == "image" && hd[i].tex_width == 2 * a.size.width &&
                       hd[i].tex_height == 2 * a.size.height);
                 ++replacements;
             }
         }
-        if (std::string_view(label) == "start") {
+        if (!real_pack && std::string_view(label) == "start") {
             def::sdl::SurfacePtr marker(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
             def::Color c{};
             CHECK(marker && SDL_ReadSurfacePixel(marker.get(), 0, 12, &c.r, &c.g, &c.b, &c.a));
@@ -328,16 +344,22 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest) {
         }
     }
     CHECK(replacements && xor_draws);
-    std::cout << mode_name << " matched " << compared << " samples, " << replacements << " HD page draws, "
+    std::cout << mode_name << " matched " << compared << " samples, " << replacements << " HD draws, "
               << xor_draws << " XOR composites, " << usage.size() << " observed image keys\n";
 }
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc != 2 && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
-        throw std::invalid_argument("page_test DATA [--manifest TSV]");
+    const bool verify = argc == 4 && std::string_view(argv[2]) == "--verify-hd";
+    if (argc != 2 && !verify && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
+        throw std::invalid_argument("page_test DATA [--manifest TSV | --verify-hd DIR]");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) return 2;
     client::SDLGuard guard;
+    if (verify) {
+        CHECK(*argv[3]);
+        exercise(argv[1], 3, nullptr, argv[3]);
+        return 0;
+    }
     std::ofstream manifest;
     if (argc == 4) {
         manifest.exceptions(std::ios::failbit | std::ios::badbit);

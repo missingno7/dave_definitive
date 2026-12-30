@@ -2,6 +2,7 @@
 #include "input.hpp"
 #include "scene.hpp"
 #include "xor_art.hpp"
+#include "backdrops.hpp"
 #include "touch.hpp"
 #include "initials.hpp"
 #include <ctime>
@@ -72,13 +73,14 @@ struct Window {
     def::AudioQueue queue{Session::rate, 1440, 800};
     def::QueueStats counts{};
     def::MenuCursor cursor{};
-    def::Filter filter{};
+    def::Filter filter{}, hd_filter{def::Filter::Linear};
     def::FrameScale frame_scale{def::FrameScale::fit};
     std::array<def::Box, 10> rows{};
     std::vector<def::Color> rgba = std::vector<def::Color>(PRESENT_PIXELS);
     std::unique_ptr<Session> session;
     GameScene scene;
     XorArt xor_art;
+    Backdrops backdrops;
     def::sdl::SceneRenderer sprites{display.renderer()};
     bool interpolate{}, hd{}, spatial{};
     std::array<fs::path, DATA_MODE_COUNT> packs{};
@@ -106,6 +108,8 @@ struct Window {
             config_load(reinterpret_cast<const char*>(config_path.c_str()), &cfg);
             filter = def::parse_filter(def::read_text_file(prefs / "filter", 32).text)
                          .value_or(def::Filter::Nearest);
+            if (def::parse_filter(def::read_text_file(prefs / "hd-filter", 32).text) == def::Filter::Nearest)
+                hd_filter = def::Filter::Nearest;
         } else {
             settings_default(&cfg);
             cfg.control[1] = 0;
@@ -165,17 +169,25 @@ struct Window {
     }
     bool fullscreen() const { return SDL_GetWindowFlags(display.window()) & SDL_WINDOW_FULLSCREEN; }
     bool has_pack() const { return !packs[session->screen.mode].empty(); }
+    def::Filter active_filter() const { return hd && has_pack() ? hd_filter : filter; }
     void choose(int row, int by = 1) {
         switch (row) {
         case 0:
             toggle();
             break;
         case 1: {
-            int n = int(def::scalers().size());
-            filter = def::Filter((int(filter) + n + by) % n);
+            const bool enhanced = hd && has_pack();
+            auto& current = enhanced ? hd_filter : filter;
+            if (enhanced)
+                current = current == def::Filter::Linear ? def::Filter::Nearest : def::Filter::Linear;
+            else {
+                int n = int(def::scalers().size());
+                current = def::Filter((int(current) + n + by) % n);
+            }
             dirty = true;
             if (persist &&
-                def::write_text_file_atomic(prefs / "filter", def::filter_keys[int(filter)]).status !=
+                def::write_text_file_atomic(prefs / (enhanced ? "hd-filter" : "filter"),
+                                            def::filter_keys[int(current)]).status !=
                     def::TextWriteStatus::Written)
                 SDL_Log("Cannot save filter");
             break;
@@ -279,6 +291,7 @@ struct Window {
             return;
         case AppEvent::reset:
             sprites.invalidate();
+            backdrops.invalidate();
             picture.invalidate();
             ui.invalidate();
             dirty = true;
@@ -399,7 +412,7 @@ struct Window {
                                                                            : "Stretch";
         ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
         std::array<std::string, 10> labels = {"Resume",
-                                             "Filter   " + std::string(def::scaler(filter).name),
+                                             "Filter   " + std::string(def::scaler(active_filter()).name),
                                              !audio.available() ? "Audio unavailable"
                                              : muted            ? "Output   Muted"
                                                                 : "Output   On",
@@ -465,6 +478,32 @@ struct Window {
         }
     }
 
+    // Select alternate art after the indexed/XOR pass. Bits 48..50 are
+    // unused by tile keys and distinct from restored tile cache keys.
+    static constexpr unsigned join_shift = 48;
+    void join_tiles(def::SceneSample& sample) {
+        constexpr const char* names[] = {"", "submerged", "left", "right", "both"};
+        const auto mode = session->screen.mode;
+        for (auto& obj : sample.objects) {
+            const auto join = scene.join(obj.id.slot);
+            if (join == GameScene::Join::None)
+                continue;
+            const auto key = obj.asset | (std::uint64_t(join) << join_shift);
+            if (!sprites.contains(key)) {
+                const auto art = GameScene::sprite(*session, obj.asset);
+                sprites.bind(key, art);
+                const auto path = packs[mode] / names[unsigned(join)] / std::to_string(std::uint16_t(obj.asset));
+                if (auto alt = def::sdl::sprite_replacement(path, art, session->screen.palettes[mode], {},
+                                                            {255, 0, 255}))
+                    sprites.replace(key, std::move(alt));
+            }
+            const auto original = obj.asset;
+            obj.asset = key;
+            if (!sprites.has_part_replacement(obj))
+                obj.asset = original;
+        }
+    }
+
     void render_level(def::Box r, std::vector<def::InspectedPart>* inspection = nullptr) {
         const auto& p = session->screen;
         const auto& palette = p.palettes[p.mode];
@@ -475,23 +514,32 @@ struct Window {
             if (!bound)
                 bind_art(layer);
             const def::Box clip{r.x, r.y + line(first), r.w, line(end) - line(first)};
-            sprites.draw_clipped(layer, r, {320, 200}, clip, filter, hd, palette, inspection);
+            sprites.draw_clipped(layer, r, {320, 200}, clip, active_filter(), hd, palette, inspection);
         };
         auto ren = display.renderer();
         const auto bg = palette[0];
         SDL_FRect area{float(r.x), float(r.y), float(r.w), float(r.h)};
         if (!SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255) || !SDL_RenderFillRect(ren, &area))
             throw std::runtime_error(SDL_GetError());
+        auto world = scene.has_world() ? scene.sample(elapsed / session->period(), interpolate && scene.ready())
+                                       : def::SceneSample{};
+        if (hd && has_pack()) {
+            const SDL_FRect field{area.x, area.y + line(16), area.w, float(line(166) - line(16))};
+            const double range = (LEVEL_COLS - VIEW_COLUMNS) * 16.;
+            backdrops.draw(ren, packs[p.mode], scene.has_world() ? session->state.level.index + 1 : 0,
+                           world.camera.x / range, area, field);
+        }
         draw(p.page.hud, 0, 200);
         if (scene.has_world()) {
-            auto world = scene.sample(elapsed / session->period(), interpolate && scene.ready());
             // CGA and EGA have even source shifts. Smooth motion retains subpixels.
             if (!interpolate && p.mode != DATA_MODE_VGA)
                 for (auto& obj : world.objects)
                     obj.position.x = 2 * std::floor(obj.position.x / 2);
             bind_art(world);
             const auto first = inspection ? inspection->size() : 0;
-            const auto resolved = xor_art.prepare(*session, scene, world, sprites, hd && has_pack(), interpolate);
+            auto resolved = xor_art.prepare(*session, scene, world, sprites, hd && has_pack(), interpolate);
+            if (hd && has_pack())
+                join_tiles(resolved);
             // The player can overlap the upper border on a warp jump.
             const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
             draw(resolved, top, 166, true);
@@ -499,7 +547,10 @@ struct Window {
                 for (std::size_t i = first; i < inspection->size(); ++i) {
                     auto& part = (*inspection)[i];
                     const auto asset = world.objects[i - first].asset;
-                    if (part.object.asset != asset) {
+                    if ((part.object.asset >> join_shift) & 0x7) {
+                        part.object = world.objects[i - first];
+                        part.source = "joined tile";
+                    } else if (part.object.asset != asset) {
                         part.object = world.objects[i - first];
                         part.source = part.object.id.slot == 1 ? "indexed mask" :
                                       part.object.id.slot >= 100 ? "restored tile" : "indexed XOR";
@@ -517,6 +568,15 @@ struct Window {
                                          {double(p.player_x), double(p.player_y)}});
                 draw(actor, p.mode == DATA_MODE_CGA ? 14 : 13, 166);
             }
+        }
+        // The DOS window clears its interior by writing opaque spaces. A
+        // transparent font needs a single backing surface below all glyphs.
+        if (hd && has_pack() && p.page.window) {
+            const auto column = [&](int x) { return int(std::round(x * r.w / 320.)); };
+            const int x = column(p.win_x1 * 8), y = line(p.win_y1 * 8);
+            backdrops.panel(ren, packs[p.mode],
+                            {float(r.x + x), float(r.y + y), float(column((p.win_x2 + 1) * 8) - x),
+                             float(line((p.win_y2 + 1) * 8) - y)});
         }
         draw(p.page.overlay, 0, 200);
     }

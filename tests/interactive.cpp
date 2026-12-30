@@ -216,7 +216,12 @@ int main(int argc, char** argv) {
         return count > 100;
     };
     CHECK(marker_visible());
+    CHECK(w.active_filter() == def::Filter::Linear);
+    w.choose(1);
+    CHECK(w.active_filter() == def::Filter::Nearest);
+    w.choose(1);
     w.choose(5);
+    CHECK(w.active_filter() == def::Filter::Nearest);
     CHECK(!w.hd && !marker_visible());
     const auto now = w.session->steps;
     tap(SDL_SCANCODE_F12);
