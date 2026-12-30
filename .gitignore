@@ -1,8 +1,12 @@
 build*/
 dist/
-gamedata/
+/gamedata/
 *.DAV
+*.dav
 *.EXE
+*.exe
 *.cfg
 *.bin
+*.idx
+*.zip
 __pycache__/

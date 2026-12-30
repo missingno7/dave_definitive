@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include <chrono>
 
 #define CHECK(expr)                                                                                          \
     do {                                                                                                     \
@@ -47,15 +48,23 @@ int main(int argc, char** argv) {
     Options opt;
     opt.data = argv[1];
     opt.frames = 300;
-    opt.hd_dir = "test-hd";
+    opt.hd_dir = "test-hd-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    CHECK(fs::create_directory(opt.hd_dir));
+    struct Fixture {
+        fs::path directory;
+        ~Fixture() {
+            std::error_code ec;
+            fs::remove_all(directory, ec);
+        }
+    } fixture{opt.hd_dir};
     for (auto mode : {"cga", "ega", "vga"})
         fs::create_directories(opt.hd_dir / mode);
     def::sdl::SurfacePtr marker(SDL_CreateSurface(32, 32, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
     CHECK(marker && SDL_FillSurfaceRect(marker.get(), nullptr, SDL_MapSurfaceRGB(marker.get(), 27, 55, 123)));
     for (auto mode : {"cga", "ega", "vga"})
-        CHECK(SDL_SaveBMP(marker.get(), (std::string("test-hd/") + mode + "/0.bmp").c_str()));
+        CHECK(SDL_SaveBMP(marker.get(), (opt.hd_dir / mode / "0.bmp").string().c_str()));
     for (auto mode : {"cga", "ega", "vga"})
-        save_indexed_bmp(fs::path("test-hd") / mode / "0.idx.bmp", 4, 4);
+        save_indexed_bmp(opt.hd_dir / mode / "0.idx.bmp", 4, 4);
     CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::fit) ==
           (def::Box{33, 0, 933, 700}));
     CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::integer) ==
@@ -105,6 +114,12 @@ int main(int argc, char** argv) {
     CHECK(w.scene.ready() && !w.hd && !w.interpolate);
 
     const unsigned mode = w.session->screen.mode;
+    // The explosion pass also binds the player. Install both before the first draw.
+    const int player_id = w.session->screen.player_image;
+    const auto player_size = present_size(&w.session->screen, player_id);
+    CHECK(player_size.width > 0 && player_size.height > 0);
+    auto indexed_path = w.packs[mode] / (std::to_string(player_id) + ".idx.bmp");
+    save_indexed_bmp(indexed_path, player_size.width * 2, player_size.height * 2);
     const auto explosion_size = present_size(
         &w.session->screen, present_sprite_id(&w.session->screen, SPRITE_EXPLOSION, 0));
     CHECK(explosion_size.width > 0 && explosion_size.height > 0);
@@ -147,12 +162,6 @@ int main(int argc, char** argv) {
           (def::Color{20, 220, 60, 255}));
     w.hd = true;
 
-    const int player_id = w.session->screen.player_image;
-    const auto player_size = present_size(&w.session->screen, player_id);
-    CHECK(player_size.width > 0 && player_size.height > 0);
-    auto indexed_path = w.packs[mode] / (std::to_string(player_id) + ".idx.bmp");
-    save_indexed_bmp(indexed_path, player_size.width * 2, player_size.height * 2);
-    w.hd = true;
     auto sample = w.scene.sample(0, false);
     auto player = std::find_if(sample.objects.begin(), sample.objects.end(),
                                [](const auto& object) { return object.id.slot == 1; });
@@ -186,7 +195,7 @@ int main(int argc, char** argv) {
         auto* renderer = w.display.renderer();
         CHECK(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255));
         CHECK(SDL_RenderClear(renderer));
-        w.sprites.draw(without_player, {0, 0, 320, 200}, {320, 200}, w.filter, w.hd,
+        w.sprites.draw(without_player, {0, 0, 320, 200}, {320, 200}, w.active_filter(), w.hd,
                        w.session->screen.palettes[mode]);
         return pixel(edge_x, edge_y);
     };

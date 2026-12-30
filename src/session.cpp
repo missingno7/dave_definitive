@@ -9,8 +9,11 @@ namespace {
 std::string resource(const fs::path& path) {
     auto result = def::read_text_file(path, 1024 * 1024);
     if (result.status != def::TextReadStatus::Loaded)
-        throw std::runtime_error("Cannot read " + path.string() +
-                                 ". Use --data-dir with your original files.");
+        throw std::runtime_error("Dave Definitive needs two files from the original DOS game.\n\n"
+                                 "Copy DAVE.EXE and EGADAVE.DAV into this folder and start again.\n" +
+                                 std::string(reinterpret_cast<const char*>(path.parent_path().u8string().c_str())) +
+                                 "\n\nCannot read " + path.filename().string() +
+                                 ". You can also use --data-dir to select another folder.");
     return std::move(result.text);
 }
 const uint8_t* bytes(const std::string& data) { return reinterpret_cast<const uint8_t*>(data.data()); }

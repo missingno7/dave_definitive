@@ -63,7 +63,7 @@ struct Window {
     const bool persist;
     fs::path prefs;
     std::u8string config_path;
-    def::sdl::Display display{"Dave  |  F12 Options", 960, 720, 320, 240, true};
+    def::sdl::Display display{"Dave Definitive  |  F12 Options", 960, 720, 320, 240, true};
     def::sdl::AudioOutput audio{{Session::rate, 2, true, 500}};
     def::sdl::Lifecycle life{audio};
     def::sdl::Overlay ui{display.renderer()};

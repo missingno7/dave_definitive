@@ -36,7 +36,7 @@ if(DAVE_SDL)
         foreach(mode cga ega vga)
             add_test(NAME title_${mode} COMMAND "${CMAKE_COMMAND}"
                 "-Dcheck=$<TARGET_FILE:check_title>" "-Dreference=$<TARGET_FILE:reference_app>"
-                "-Druntime=$<TARGET_FILE:SDL3::SDL3>" "-Dclient=$<TARGET_FILE:dave_engine>"
+                "-Druntime=$<TARGET_FILE:SDL3::SDL3>" "-Dclient=$<TARGET_FILE:dave_definitive>"
                 "-Ddata=${DAVE_DATA}" "-Dmode=${mode}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../title.cmake")
         endforeach()
     endif()

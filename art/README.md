@@ -2,7 +2,7 @@
 
 This optional VGA pack uses a 128 × 128 illustration for each 16 × 16 map cell. The game still owns the collision map, pose selection, pickup timing and score. The pack contains no DOS program, maps, music or game data.
 
-On Windows, start `Dave HD.cmd` in the installed game directory. The launcher selects VGA, HD art and interpolation. F12 can switch art and interpolation independently. HD art starts with linear sampling and has its own saved Linear or Nearest preference. The original filter setting is unchanged. To install on a separate machine, extract the pack ZIP beside the matching SDL 3.4+ client. Keep your own data under `gamedata`.
+On Windows, start `Dave HD.cmd` in the installed game directory. The launcher selects VGA, HD art and interpolation. F12 can switch art and interpolation independently. HD art starts with linear sampling and has its own saved Linear or Nearest preference. The original filter setting is unchanged. The Windows preview includes the generated pack. Keep your own data under `gamedata`.
 
 ## Build and verify
 
@@ -19,6 +19,8 @@ cmake --build build -j 6
 ctest --test-dir build -j 3 --output-on-failure
 cmake --install build --prefix dist/Dave
 ```
+
+The Windows icon is checked in. Run `node art/icon.js` to rebuild it from the life portrait. See [LICENSE](../LICENSE) for the separate status of artwork and code.
 
 An empty `DAVE_HD_PACK` keeps the standard build independent. Use a fresh output directory when changing the set of stems. Installation does not remove other packs or user overrides.
 

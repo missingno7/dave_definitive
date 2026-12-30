@@ -16,6 +16,10 @@ int main(int argc, char** argv) {
     try {
         for (int i = 1; i < argc; ++i) {
             std::string_view arg = argv[i];
+            if (arg == "--version") {
+                std::puts("Dave Definitive " DAVE_VERSION);
+                return 0;
+            }
             if (arg == "--headless")
                 opt.headless = true;
 #ifdef DAVE_SDL
@@ -41,7 +45,7 @@ int main(int argc, char** argv) {
                 if (!opt.video)
                     throw std::runtime_error("Expected cga, ega or vga");
             } else {
-                std::puts("dave_engine [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
+                std::puts("dave_definitive [--version] [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
                           "[--dump-frame FILE]"
 #ifdef DAVE_SDL
                           " [--stereo] [--interpolate] [--hd-dir DIR]"
@@ -77,7 +81,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", e.what());
 #ifdef DAVE_SDL
         if (!opt.headless && opt.frames == UINT64_MAX)
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dave", e.what(), nullptr);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dave Definitive", e.what(), nullptr);
 #endif
         return 1;
     }
