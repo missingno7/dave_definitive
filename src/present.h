@@ -1,5 +1,6 @@
 #pragma once
 #include "simulation.hpp"
+#include "page.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -33,15 +34,20 @@ struct present {
     int16_t win_x1 = 0, win_y1 = 0, win_x2 = 0, win_y2 = 0;
     int dave_sprite = 0, dave_mask = 0;
     present_saved saved{};
+    PageArt page;
     bool player_visible = false;
     int player_x = 0, player_y = 0, player_image = 0, player_mask = 0;
 };
 def::IndexedCatalog import_art(const data_presentation& data);
 int present_init(present*, const data_presentation*, const data_constants*, unsigned,
                  const def::IndexedCatalog*);
+constexpr int present_shift_mask(unsigned mode) {
+    return mode == DATA_MODE_CGA ? 2 : mode == DATA_MODE_EGA ? 6 : 0;
+}
 int present_sprite_id(const present*, int, int);
 int present_apply(present*, const draw_cmd*, const frame_output*);
 int present_frame(present*, const frame_output*, unsigned*);
+def::IndexedBitmap present_glyph(const present&, unsigned mode, unsigned ch, int xor_mask);
 int present_char(present*, int, int, unsigned);
 int present_string(present*, const char*);
 int present_window(present*, int, int, int, int);

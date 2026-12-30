@@ -62,6 +62,18 @@ int main(int argc, char** argv) {
           (def::Box{180, 110, 640, 480}));
     CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::stretch) ==
           (def::Box{0, 0, 1000, 700}));
+    {
+        client::Window keyboard(opt);
+        keyboard.frame(100000000);
+        SDL_KeyboardEvent space{};
+        space.scancode = SDL_SCANCODE_SPACE;
+        space.down = true;
+        keyboard.key(space, int(space.scancode));
+        space.down = false;
+        keyboard.key(space, int(space.scancode));
+        keyboard.frame(150000000);
+        CHECK(keyboard.session->state.mode == MODE_PLAY);
+    }
     client::Window w(opt);
     CHECK(w.frame_scale == def::FrameScale::fit);
     CHECK(w.hd);
@@ -79,8 +91,10 @@ int main(int argc, char** argv) {
         press(key, false);
     };
     w.frame(100000000);
-    tap(SDL_SCANCODE_SPACE);
+    w.touch.project({0, 0, 320, 240});
+    w.touch.pointer({def::sdl::Phase::down, 40, 291, 136, true}, false);
     w.frame(150000000);
+    w.touch.pointer({def::sdl::Phase::up, 40, 291, 136, true}, false);
     CHECK(w.session->state.mode == MODE_PLAY);
     auto initial = w.session->state.dave.x;
     press(SDL_SCANCODE_RIGHT, true);
@@ -245,8 +259,63 @@ int main(int argc, char** argv) {
     w.controls.event(e, SDL_SCANCODE_COUNT);
     w.controls.disconnect(0);
     CHECK(w.controls.sample(w.session->config).dir == DIR_W);
+    w.touch.project({0, 0, 320, 240});
+    frame_input touched{};
+    w.touch.pointer({def::sdl::Phase::down, 43, 263, 178, false}, false);
+    touched.dir = DIR_NONE;
+    w.touch.apply(touched);
+    CHECK(!touched.jump);
+    w.touch.pointer({def::sdl::Phase::up, 43, 263, 178, false}, false);
+    w.touch.pointer({def::sdl::Phase::down, 44, 44, 180, true}, false);
+    w.touch.pointer({def::sdl::Phase::move, 44, 92, 180, true}, false);
+    touched = {};
+    touched.dir = DIR_NONE;
+    w.touch.apply(touched);
+    CHECK(touched.dir == DIR_E);
+    w.touch.pointer({def::sdl::Phase::up, 44, 92, 180, true}, false);
+    touched = {};
+    touched.dir = DIR_NONE;
+    w.touch.apply(touched);
+    CHECK(touched.dir == DIR_NONE);
+    w.touch.pointer({def::sdl::Phase::down, 45, 263, 178, true}, false);
+    touched = {};
+    touched.dir = DIR_NONE;
+    w.touch.apply(touched);
+    CHECK(touched.jump);
+    w.touch.pointer({def::sdl::Phase::up, 45, 263, 178, true}, false);
+    w.touch.begin_edit();
+    w.touch.pointer({def::sdl::Phase::down, 46, 950, 50, true}, true);
+    CHECK(w.touch.editing() && !w.touch.take_menu_request());
+    w.touch.clear();
+    CHECK(w.touch.editing() && !w.touch.take_menu_request());
+    w.touch.cancel_edit();
+    CHECK(!w.touch.editing());
+
     SDL_Event lost{};
     lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
     w.event(lost);
     CHECK(w.controls.sample(w.session->config).dir == DIR_NONE);
+
+    // Drive the real score cursor through game_program_tick after a seeded loss.
+    auto& game = w.session->state;
+    game.seq = {};
+    game.seq.stepping = 1;
+    game.seq.program.pc = 2;
+    game.score = 98765;
+    for (int i = 0; i < 1200 && !w.entering_initials(); ++i) w.advance();
+    CHECK(w.entering_initials() && w.initials.visible());
+    w.frame(0);
+    auto box = w.initials_box();
+    w.initials.pointer(box, box.x + box.w / 20, box.y + box.h / 8);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_SOUTH);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_EAST);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_SOUTH);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_SOUTH);
+    w.initials.pad(SDL_GAMEPAD_BUTTON_START);
+    for (int i = 0; i < 80 && w.entering_initials(); ++i) w.advance();
+    CHECK(!w.entering_initials() && !w.initials.visible() && w.session->out.scores_dirty);
+    CHECK(std::string_view(game.score_file[0].initials, 3) == "ACD");
 }

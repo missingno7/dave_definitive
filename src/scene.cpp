@@ -15,12 +15,147 @@ uint64_t GameScene::explosion_clip(unsigned mode) {
     return (uint64_t{1} << 63) | mode;
 }
 
+// A tile copy cancels any XOR pixels at the same position. When the game
+// later erases that actor by XOR, the covered part remains until the next
+// tile write. Recover the stamps at copy time from the previous publication
+// and the ordered commands. Do not sample the finished framebuffer.
+void GameScene::tile_overlaps(const Session& s) {
+    const auto& p = s.screen;
+    struct Stamp {
+        uint64_t asset;
+        int x, y;
+        bool operator==(const Stamp&) const = default;
+    };
+    std::vector<Stamp> live;
+    std::optional<Stamp> player;
+    if (world_) {
+        const auto& prev = motion_.current();
+        for (const auto& actor : prev.objects()) {
+            const Stamp item{actor.asset, int(actor.position.x - prev.camera().x), int(actor.position.y)};
+            if (actor.id.slot == 1) player = item;
+            else live.push_back(item);
+        }
+    }
+    const int shift_mask = present_shift_mask(p.mode);
+    const auto aligned = [&](int x) { return shift_mask ? x & ~(shift_mask | 1) : x; };
+    const auto mask_for = [&](const Stamp& pose) {
+        return s.art().find(key(p.mode, int(pose.asset >> 32) - 1 + (pose.x & shift_mask) / 2));
+    };
+    auto hidden = [&](const Stamp& pose) {
+        const auto* mask = mask_for(pose);
+        if (!mask) throw std::runtime_error("Missing native player mask");
+        std::vector<uint8_t> covered;
+        const int px = aligned(pose.x);
+        const int w = mask->width, h = mask->height;
+        for (const auto& actor : live) {
+            const int bias = actor.x & shift_mask;
+            const auto* art = s.art().find(actor.asset + bias / 2);
+            const int dx = aligned(actor.x) - px;
+            const int dy = actor.y - pose.y;
+            if (!art || dx >= w || dy >= h || dx + art->width <= 0 || dy + art->height <= 0) continue;
+            if (covered.empty()) covered.resize(w * h);
+            def::stamp({covered, w, h}, dx, dy, *art, def::IndexBlend::Xor);
+        }
+        for (size_t i = 0; i < covered.size(); ++i)
+            covered[i] &= ~mask->pixels[i];
+        return covered;
+    };
+    int column = column_;
+    for (unsigned i = 0; i < s.out.n_draws; ++i) {
+        const auto& c = s.out.draws[i];
+        if (c.op == DRAW_SET_VIDEO_MODE || c.op == DRAW_LEVEL_VIEW) {
+            player.reset();
+            live.clear();
+            overlaps_.clear();
+            covered_.clear();
+            column = c.op == DRAW_LEVEL_VIEW ? c.b : -1;
+        } else if (c.op == DRAW_ERASE_DAVE) {
+            // The previous pose concealed parts of any XOR actors
+            // already present. Restore their saved bits, even if a shot
+            // or explosion changed before this erase.
+            if (player && column >= 0) {
+                auto now = hidden(*player);
+                if (now != covered_) {
+                    const auto* mask = mask_for(*player);
+                    const int px = aligned(player->x);
+                    for (int j = 0; j < mask->width * mask->height; ++j) {
+                        const int delta = (now.empty() ? 0 : now[j]) ^ (covered_.empty() ? 0 : covered_.at(j));
+                        const int x = px + j % mask->width, y = player->y + j / mask->width;
+                        if (!delta || x < 0 || x >= 320 || y < 16 || y >= 166) continue;
+                        const int col = column + x / 16, row = y / 16 - 1;
+                        const auto* base = s.art().find(key(p.mode, tiles_[row][col]));
+                        if (!base) throw std::runtime_error("Missing native background");
+                        auto& cell = overlaps_.try_emplace(100 + row * LEVEL_COLS + col, *base).first->second;
+                        cell.pixels[(y % 16) * 16 + x % 16] ^= delta;
+                    }
+                }
+            }
+            player.reset();
+            covered_.clear();
+        } else if (column >= 0 && c.op == DRAW_DAVE && p.player_visible &&
+                   c.a == p.player_x && c.b == p.player_y) {
+            player = Stamp{key(p.mode, p.player_image, p.player_mask), c.a, c.b};
+            covered_ = hidden(*player);
+        } else if (column >= 0 && c.op == DRAW_XOR_SPRITE && c.c < SPRITE_STATUS) {
+            const Stamp stamp{key(p.mode, present_sprite_id(&p, c.c, c.d)), c.a, c.b};
+            if (!std::erase(live, stamp)) live.push_back(stamp);
+        } else if (column >= 0 && c.op == DRAW_TILE && !p.page.window &&
+                   unsigned(c.a) < VIEW_COLUMNS && unsigned(c.b) < LEVEL_ROWS) {
+            const unsigned slot = 100 + c.b * LEVEL_COLS + column + c.a;
+            auto old = overlaps_.extract(slot);
+            const auto* tile = s.art().find(key(p.mode, uint8_t(c.c)));
+            if (!tile || tile->width != 16 || tile->height != 16)
+                throw std::runtime_error("Invalid native background tile");
+            for (const auto& sprite : live) {
+                const auto* art = s.art().find(sprite.asset + (sprite.x & shift_mask) / 2);
+                const int dx = aligned(sprite.x) - 16 * c.a;
+                const int dy = sprite.y - 16 * (1 + c.b);
+                if (!art || dx >= 16 || dy >= 16 || dx + art->width <= 0 || dy + art->height <= 0)
+                    continue;
+                auto& cell = overlaps_.try_emplace(slot, *tile).first->second;
+                def::stamp({cell.pixels, 16, 16}, dx, dy, *art, def::IndexBlend::Xor);
+            }
+            // If the tile changes before the previous player pose is
+            // erased, RestoreUnder keeps the old tile under opaque bits.
+            if (player) {
+                const auto* mask = mask_for(*player);
+                const int dx = aligned(player->x) - 16 * c.a;
+                const int dy = player->y - 16 * (1 + c.b);
+                if (mask && dx < 16 && dy < 16 && dx + mask->width > 0 && dy + mask->height > 0) {
+                    const auto* prior = old.empty() ? s.art().find(key(p.mode, tiles_[c.b][column + c.a]))
+                                                    : &old.mapped();
+                    if (!prior || prior->pixels.size() != tile->pixels.size())
+                        throw std::runtime_error("Missing native tile before player restore");
+                    auto& cell = overlaps_.try_emplace(slot, *tile).first->second;
+                    for (int y = std::max(0, dy); y < std::min(16, dy + mask->height); ++y)
+                        for (int x = std::max(0, dx); x < std::min(16, dx + mask->width); ++x) {
+                            const int at = 16 * y + x;
+                            const auto bits = mask->at(x - dx, y - dy);
+                            cell.pixels[at] = (cell.pixels[at] & bits) | (prior->pixels[at] & ~bits);
+                        }
+                }
+            }
+            if (auto it = overlaps_.find(slot); it != overlaps_.end() && it->second.pixels == tile->pixels)
+                overlaps_.erase(it);
+        }
+    }
+}
+
 void GameScene::publish(const Session& s) {
     const auto& g = s.state;
     const auto& p = s.screen;
     const auto& seq = g.seq;
+    for (unsigned i = 0; i < s.out.n_draws; ++i) {
+        const auto op = s.out.draws[i].op;
+        if (op == DRAW_SET_VIDEO_MODE || op == DRAW_LEVEL_VIEW || op == DRAW_TILE ||
+            op == DRAW_DAVE || op == DRAW_ERASE_DAVE) {
+            tile_overlaps(s);
+            break;
+        }
+    }
     const int previous = column_;
-    bool change = false, cut = !ready_;
+    const bool was_ready = ready_;
+    bool change = false, cut = !world_;
     for (unsigned i = 0; i < s.out.n_draws; i++) {
         const auto& c = s.out.draws[i];
         if (c.op == DRAW_SET_VIDEO_MODE) {
@@ -34,17 +169,21 @@ void GameScene::publish(const Session& s) {
                 for (int x = 0; x < VIEW_COLUMNS; x++)
                     tiles_[y][column_ + x] = uint8_t(s.out.views[c.c][y][x]);
             change = true;
-        } else if (c.op == DRAW_TILE && column_ >= 0 && unsigned(c.a) < VIEW_COLUMNS &&
+        } else if (c.op == DRAW_TILE && !p.page.window && column_ >= 0 && unsigned(c.a) < VIEW_COLUMNS &&
                    unsigned(c.b) < LEVEL_ROWS) {
             tiles_[c.b][column_ + c.a] = uint8_t(c.c);
             change = true;
         }
     }
-    ready_ = column_ >= 0 && level_ == g.level.index && (g.mode == MODE_PLAY || g.mode == MODE_DEMO) &&
-             !seq.menu.pc && !seq.panel.pc && !seq.complete.pc && !seq.warp.pc && !seq.ending.pc &&
-             !seq.high_score.pc && !seq.config.pc;
-    if (!ready_)
+    // Before the first transition wipe the world is still visible. The
+    // input wait following a new view also runs inside the transition.
+    const bool between = (seq.complete.pc > 1 || seq.warp.pc > 1) && !seq.wait_input.pc;
+    world_ = column_ >= 0 && level_ == g.level.index && !between && !seq.ending.pc;
+    ready_ = world_ && (g.mode == MODE_PLAY || g.mode == MODE_DEMO) &&
+             !seq.menu.pc && !seq.panel.pc && !seq.high_score.pc && !seq.config.pc;
+    if (!world_)
         return;
+    cut |= ready_ != was_ready;
     if (cut)
         ++epoch_;
     if (change || cut) {
@@ -116,7 +255,7 @@ void GameScene::publish(const Session& s) {
 }
 
 def::SceneSample GameScene::sample(double fraction, bool interpolate) const {
-    if (!ready_)
+    if (!world_)
         throw std::logic_error("No level scene");
     const auto& now = motion_.current();
     auto result = interpolate ? motion_.sample(double(time_) + def::sample_alpha(fraction),
@@ -127,6 +266,8 @@ def::SceneSample GameScene::sample(double fraction, bool interpolate) const {
 }
 
 def::Sprite GameScene::sprite(const Session& s, uint64_t asset) {
+    if (PageArt::owns(asset))
+        return PageArt::sprite(s.screen, asset);
     unsigned mode = uint16_t(asset >> 16), id = uint16_t(asset);
     int mask = int(asset >> 32) - 1;
     const auto& meta = s.screen.images.at(mode).at(id);
@@ -137,5 +278,13 @@ def::Sprite GameScene::sprite(const Session& s, uint64_t asset) {
     auto palette = s.screen.palettes[mode];
     if (!stencil && meta.kind == DATA_IMAGE_SPRITE)
         palette[0].a = 0;
+    // An RGB replacement under a native player has no palette bits to
+    // preserve. Keep the jetpack's painted pixels even on partial masks.
+    if (stencil && mode == DATA_MODE_VGA && stencil->pixels.size() == image->pixels.size()) {
+        auto cutout = *stencil;
+        for (std::size_t i = 0; i < cutout.pixels.size(); ++i)
+            cutout.pixels[i] = cutout.pixels[i] == 255 && !image->pixels[i];
+        return def::indexed_sprite(*image, meta.width, meta.height, palette, &cutout);
+    }
     return def::indexed_sprite(*image, meta.width, meta.height, palette, stencil);
 }

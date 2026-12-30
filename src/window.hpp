@@ -1,6 +1,9 @@
 #pragma once
 #include "input.hpp"
 #include "scene.hpp"
+#include "xor_art.hpp"
+#include "touch.hpp"
+#include "initials.hpp"
 #include <ctime>
 #include <definitive/audio_queue.hpp>
 #include <definitive/menu.hpp>
@@ -71,15 +74,24 @@ struct Window {
     def::MenuCursor cursor{};
     def::Filter filter{};
     def::FrameScale frame_scale{def::FrameScale::fit};
-    std::array<def::Box, 9> rows{};
+    std::array<def::Box, 10> rows{};
     std::vector<def::Color> rgba = std::vector<def::Color>(PRESENT_PIXELS);
     std::unique_ptr<Session> session;
     GameScene scene;
+    XorArt xor_art;
     def::sdl::SceneRenderer sprites{display.renderer()};
     bool interpolate{}, hd{}, spatial{};
     std::array<fs::path, DATA_MODE_COUNT> packs{};
     std::array<bool, DATA_MODE_COUNT> explosion_clips_loaded{};
     Input controls;
+    TouchControls touch;
+    Initials initials;
+
+    bool entering_initials() const { return session->state.seq.high_score.pc == 2; }
+    def::Box initials_box() {
+        return initials.box(ui.safe(), def::fit_frame(ui.output(), 320, 240, 1.0, frame_scale),
+                            session->state.seq.high_score.i);
+    }
     static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
     double elapsed{};
     bool quit{}, menu{}, muted{}, dirty{true}, skip_delta{};
@@ -116,6 +128,8 @@ struct Window {
             if (fs::is_directory(path, ec))
                 packs[i] = std::move(path);
         }
+        if (persist)
+            touch.load(prefs / "touch-layout");
         spatial |= opt.stereo;
         interpolate |= opt.interpolate;
         hd |= !opt.hd_dir.empty();
@@ -144,6 +158,8 @@ struct Window {
     void toggle() {
         menu = !menu;
         controls.clear();
+        touch.clear();
+        initials.reset();
         skip_delta = true;
         audio.pause(true);
     }
@@ -204,6 +220,10 @@ struct Window {
         case 8:
             quit = true;
             break;
+        case 9:
+            touch.begin_edit();
+            touch.project(ui.output());
+            break;
         }
     }
 
@@ -211,6 +231,11 @@ struct Window {
         auto k = e.scancode;
         if (k <= SDL_SCANCODE_UNKNOWN || k >= SDL_SCANCODE_COUNT)
             return;
+        if (touch.editing()) {
+            if (e.down && !e.repeat && k == SDL_SCANCODE_ESCAPE)
+                touch.cancel_edit();
+            return;
+        }
         if (!e.down) {
             controls.event(e, source);
             return;
@@ -222,6 +247,11 @@ struct Window {
                    ((k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && (e.mod & SDL_KMOD_ALT))) {
             if (!e.repeat)
                 choose(3);
+        } else if (menu && k == SDL_SCANCODE_F2) {
+            if (!e.repeat) {
+                touch.begin_edit();
+                touch.project(ui.output());
+            }
         } else if (menu) {
             if (k == SDL_SCANCODE_UP || k == SDL_SCANCODE_DOWN)
                 cursor.step(int(rows.size()), k == SDL_SCANCODE_UP ? -1 : 1);
@@ -244,6 +274,8 @@ struct Window {
         case AppEvent::focus_lost:
         case AppEvent::suspended:
             controls.clear();
+            touch.clear();
+            initials.reset();
             return;
         case AppEvent::reset:
             sprites.invalidate();
@@ -267,6 +299,10 @@ struct Window {
             int id = pads.slot(e.gbutton.which);
             if (id < 0 || e.gbutton.button >= pad_buttons)
                 return;
+            if (!menu && entering_initials() && e.gbutton.down) {
+                initials.pad(e.gbutton.button);
+                return;
+            }
             SDL_KeyboardEvent mapped{};
             mapped.scancode = button(e.gbutton.button);
             if (menu && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH)
@@ -276,14 +312,25 @@ struct Window {
             mapped.down = e.gbutton.down;
             key(mapped, SDL_SCANCODE_COUNT + id * pad_buttons + e.gbutton.button);
         }
-        if (menu) {
-            auto p = def::sdl::pointer(display.renderer(), e);
-            if (p && p->phase == def::sdl::Phase::down) {
+        if (auto p = def::sdl::pointer(display.renderer(), e)) {
+            if (!menu && entering_initials()) {
+                if (p->phase == def::sdl::Phase::down)
+                    initials.pointer(initials_box(), p->x, p->y);
+                return;
+            }
+            touch.project(ui.output());
+            const bool editor_consumed = touch.editing();
+            touch.pointer(*p, menu);
+            if (menu && !editor_consumed && !touch.editing() && p->phase == def::sdl::Phase::down) {
                 if (auto i = def::first_hit(rows.size(), p->x, p->y, [&](size_t j) { return rows[j]; })) {
                     cursor.select(int(*i), int(rows.size()));
                     choose(cursor.row);
                 }
             }
+            if (touch.take_menu_request())
+                toggle();
+            if (touch.take_save_request() && persist && !touch.save(prefs / "touch-layout"))
+                SDL_Log("Cannot save touch layout");
         }
     }
 
@@ -311,6 +358,18 @@ struct Window {
 
     void advance() {
         auto input = controls.sample(session->config);
+        const bool naming = entering_initials();
+        const auto key = naming && !input.key ? initials.next() : SDL_SCANCODE_UNKNOWN;
+        if (key != SDL_SCANCODE_UNKNOWN) {
+            keyboard keys{};
+            SDL_KeyboardEvent press{};
+            press.down = true;
+            press.scancode = key;
+            keyboard_event(&keys, &press);
+            keyboard_sample(&keys, &session->config, &input);
+        }
+        if (!naming) touch.apply(input);
+        if (session->state.seq.ending.pc && input.fire && !input.key) input.key = 0x3920;
         input.dos_seconds = persist ? seconds_today() : 0;
         {
             def::Measure timing(&stats, def::Phase::simulation);
@@ -318,7 +377,13 @@ struct Window {
         }
         scene.publish(*session);
         pump(session->stereo(spatial));
+        if (key != SDL_SCANCODE_UNKNOWN && session->out.key_taken) initials.consume();
         controls.consume(session->out);
+        if (naming != entering_initials()) {
+            initials.reset();
+            touch.clear();
+            if (entering_initials() && touch.visible()) initials.reveal();
+        }
         save();
         dirty |= session->out.n_draws > 0;
     }
@@ -326,14 +391,14 @@ struct Window {
     void options() {
         auto box = ui.safe();
         ui.fill(ui.output(), {0, 0, 0, 155});
-        int h = std::max(1, std::min(box.h / 13, box.w / 10)), w = 7 * h;
-        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 11 * h) / 2;
+        int h = std::max(1, std::min(box.h / 14, box.w / 10)), w = 7 * h;
+        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 12 * h) / 2;
         ui.fill({x, y, w, 11 * h}, {22, 28, 40, 248}, h / 4);
         const char* scale_name = frame_scale == def::FrameScale::fit       ? "Fit"
                                  : frame_scale == def::FrameScale::integer ? "Integer"
                                                                            : "Stretch";
         ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
-        std::array<std::string, 9> labels = {"Resume",
+        std::array<std::string, 10> labels = {"Resume",
                                              "Filter   " + std::string(def::scaler(filter).name),
                                              !audio.available() ? "Audio unavailable"
                                              : muted            ? "Output   Muted"
@@ -345,7 +410,8 @@ struct Window {
                                                          : "HD art   Off",
                                              spatial ? "Stereo   On" : "Stereo   Off",
                                              std::string("Display scale   ") + scale_name,
-                                             "Quit"};
+                                             "Quit",
+                                             "Touch controls"};
         for (int i = 0; i < int(rows.size()); ++i) {
             auto& row = rows[i];
             row = {x + h / 3, y + (i + 1) * h, w - 2 * (h / 3), h};
@@ -353,13 +419,11 @@ struct Window {
                 ui.fill(row, {43, 91, 139}, h / 8);
             ui.text(row, labels[i], h / 2, {249, 251, 255});
         }
-        ui.text({x, y + 10 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
+        ui.text({x, y + 11 * h, w, h}, "F2  Touch layout", h / 3, {173, 194, 214});
     }
 
-    void render_level(def::Box r) {
-        auto ren = display.renderer();
-        auto sample = scene.sample(elapsed / session->period(), interpolate);
-        for (auto& obj : sample.objects) {
+    void bind_art(const def::SceneSample& sample) {
+        for (const auto& obj : sample.objects) {
             if (obj.animation && has_pack()) {
                 const unsigned mode = session->screen.mode;
                 if (!explosion_clips_loaded[mode]) {
@@ -372,10 +436,11 @@ struct Window {
                     auto frames = def::sdl::sprite_strip(
                         packs[mode] / "clips" / "explosion", meta.width, meta.height,
                         session->screen.palettes[mode], transparent, {255, 0, 255});
-                    if (!frames.empty() &&
-                        !sprites.replace_clip(GameScene::explosion_clip(mode), meta.width, meta.height,
-                                              std::move(frames)))
-                        SDL_Log("Invalid HD explosion clip for display mode %u", mode);
+                    if (!frames.empty()) {
+                        const auto key = GameScene::explosion_clip(mode);
+                        if (!sprites.replace_clip(key, meta.width, meta.height, std::move(frames)))
+                            SDL_Log("Invalid HD explosion clip for display mode %u", mode);
+                    }
                 }
             }
             if (sprites.contains(obj.asset))
@@ -386,10 +451,11 @@ struct Window {
                 continue;
             const unsigned mode = session->screen.mode;
             const auto id = uint16_t(obj.asset);
-            const auto stem = std::to_string(id);
-            const auto& meta = session->screen.images.at(mode).at(id);
+            const bool page = PageArt::owns(obj.asset);
+            const auto stem = page ? PageArt::stem(obj.asset) : std::to_string(id);
             std::optional<std::uint8_t> transparent;
-            if (meta.kind == DATA_IMAGE_SPRITE || (obj.asset >> 32) != 0)
+            if (page ? PageArt::transparent(obj.asset)
+                     : (session->screen.images.at(mode).at(id).kind == DATA_IMAGE_SPRITE || (obj.asset >> 32) != 0))
                 transparent = 0;
             auto bitmap = def::sdl::sprite_replacement(packs[mode] / stem, art,
                                                        session->screen.palettes[mode], transparent,
@@ -397,20 +463,62 @@ struct Window {
             if (bitmap && !sprites.replace(obj.asset, std::move(bitmap)))
                 SDL_Log("HD bitmap dimensions differ from %s", stem.c_str());
         }
-        // Keep the original status bars and clip the last tile row at line 166.
-        auto line = [&](int y) { return int(std::round(y * r.h / 200.)); };
-        auto hud = [&](int first, int end) {
-            auto* tex = picture.get();
-            SDL_FRect src{0, float(first * tex->h / 200), float(tex->w), float((end - first) * tex->h / 200)};
-            SDL_FRect dst{float(r.x), float(r.y + line(first)), float(r.w), float(line(end) - line(first))};
-            if (!SDL_RenderTexture(ren, tex, &src, &dst))
-                throw std::runtime_error(SDL_GetError());
+    }
+
+    void render_level(def::Box r, std::vector<def::InspectedPart>* inspection = nullptr) {
+        const auto& p = session->screen;
+        const auto& palette = p.palettes[p.mode];
+        const auto line = [&](int y) { return int(std::round(y * r.h / 200.)); };
+        auto draw = [&](const def::SceneSample& layer, int first, int end, bool bound = false) {
+            if (layer.objects.empty())
+                return;
+            if (!bound)
+                bind_art(layer);
+            const def::Box clip{r.x, r.y + line(first), r.w, line(end) - line(first)};
+            sprites.draw_clipped(layer, r, {320, 200}, clip, filter, hd, palette, inspection);
         };
-        hud(0, 16);
-        hud(166, 200);
-        def::Box clip{r.x, r.y + line(16), r.w, line(166) - line(16)};
-        sprites.draw_clipped(sample, r, {320, 200}, clip, filter, hd,
-                             session->screen.palettes[session->screen.mode]);
+        auto ren = display.renderer();
+        const auto bg = palette[0];
+        SDL_FRect area{float(r.x), float(r.y), float(r.w), float(r.h)};
+        if (!SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255) || !SDL_RenderFillRect(ren, &area))
+            throw std::runtime_error(SDL_GetError());
+        draw(p.page.hud, 0, 200);
+        if (scene.has_world()) {
+            auto world = scene.sample(elapsed / session->period(), interpolate && scene.ready());
+            // CGA and EGA have even source shifts. Smooth motion retains subpixels.
+            if (!interpolate && p.mode != DATA_MODE_VGA)
+                for (auto& obj : world.objects)
+                    obj.position.x = 2 * std::floor(obj.position.x / 2);
+            bind_art(world);
+            const auto first = inspection ? inspection->size() : 0;
+            const auto resolved = xor_art.prepare(*session, scene, world, sprites, hd && has_pack(), interpolate);
+            // The player can overlap the upper border on a warp jump.
+            const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
+            draw(resolved, top, 166, true);
+            if (inspection) {
+                for (std::size_t i = first; i < inspection->size(); ++i) {
+                    auto& part = (*inspection)[i];
+                    const auto asset = world.objects[i - first].asset;
+                    if (part.object.asset != asset) {
+                        part.object = world.objects[i - first];
+                        part.source = part.object.id.slot == 1 ? "indexed mask" :
+                                      part.object.id.slot >= 100 ? "restored tile" : "indexed XOR";
+                        part.reason.clear();
+                    }
+                }
+            }
+        } else {
+            draw(p.page.tiles, 16, 166);
+            if (p.player_visible) {
+                const auto asset = (uint64_t(p.player_mask + 1) << 32) | (uint64_t(p.mode) << 16) |
+                                   uint16_t(p.player_image);
+                def::SceneSample actor;
+                actor.objects.push_back({{1, p.page.epoch}, asset, present_size(&p, p.player_image),
+                                         {double(p.player_x), double(p.player_y)}});
+                draw(actor, p.mode == DATA_MODE_CGA ? 14 : 13, 166);
+            }
+        }
+        draw(p.page.overlay, 0, 200);
     }
     bool done() const { return quit || session->out.quit_requested || session->steps >= opt.frames; }
     void frame(uint64_t delta) {
@@ -429,7 +537,8 @@ struct Window {
         auto area = ui.output();
         if (area.w <= 0 || area.h <= 0)
             return;
-        if (dirty) {
+        const bool enhanced = (interpolate && scene.ready()) || (hd && has_pack());
+        if (dirty && !enhanced) {
             session->colors(rgba);
             picture.upload(PRESENT_WIDTH, PRESENT_HEIGHT, rgba, def::scaler(filter));
             dirty = false;
@@ -439,12 +548,18 @@ struct Window {
         auto ren = display.renderer();
         if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren))
             throw std::runtime_error(SDL_GetError());
-        if ((interpolate || (hd && has_pack())) && scene.ready())
+        if (enhanced)
             render_level(r);
         else if (!SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
             throw std::runtime_error(SDL_GetError());
         if (menu)
             options();
+        if (!menu && entering_initials()) {
+            if (initials.visible()) initials.draw(ui, initials_box());
+        } else if (touch.visible() && (!menu || touch.editing())) {
+            touch.project(area);
+            touch.draw(ui);
+        }
         if (stats.overlay)
             ui.debug(stats);
         if (!display.present())

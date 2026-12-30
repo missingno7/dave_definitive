@@ -1,0 +1,352 @@
+#include "window.hpp"
+#include <iostream>
+#include <chrono>
+#include <fstream>
+#include <map>
+#include <set>
+
+#define CHECK(expr) do { if (!(expr)) throw std::runtime_error(#expr); } while (0)
+
+namespace {
+void exercise(const fs::path& data, int mode, std::ostream* manifest) {
+    Options opts;
+    opts.data = data;
+    opts.video = mode;
+    opts.frames = 100000;
+    client::Window w(opts);
+    w.hd = false;
+    w.interpolate = false;
+    auto& s = *w.session;
+    auto& g = s.state;
+    auto& p = s.screen;
+    // Test art is generated in a new private directory, never in the
+    // installed pack. Register every observed page binding before first use.
+    const std::string mode_name = std::array{"cga", "ega", "vga"}[mode - 1];
+    const auto pack = fs::current_path() / ("page-art-" + mode_name + "-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    CHECK(fs::create_directory(pack));
+    w.packs.at(p.mode) = pack;
+    struct Markers {
+        fs::path directory;
+        std::set<std::string> stems;
+        ~Markers() {
+            std::error_code ec;
+            for (const auto& stem : stems)
+                fs::remove(directory / (stem + ".bmp"), ec);
+            for (auto dir : {"hud", "title", "panel", "help", "warp", "font/normal", "font/inverse", "font"})
+                fs::remove(directory / dir, ec);
+            fs::remove(directory, ec);
+        }
+    } markers{pack, {}};
+    auto prepare = [&](const def::SceneSample& layer) {
+        for (const auto& obj : layer.objects) {
+            if (!PageArt::owns(obj.asset)) continue;
+            const auto stem = PageArt::stem(obj.asset);
+            if (!markers.stems.insert(stem).second) continue;
+            auto file = pack / (stem + ".bmp");
+            fs::create_directories(file.parent_path());
+            def::sdl::SurfacePtr image(SDL_CreateSurface(int(obj.size.width) * 2, int(obj.size.height) * 2,
+                                                        SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+            CHECK(image && SDL_FillSurfaceRect(image.get(), nullptr,
+                                                SDL_MapSurfaceRGB(image.get(), 23, 57, 91)));
+            CHECK(SDL_SaveBMP(image.get(), file.string().c_str()));
+        }
+    };
+    using Entry = std::tuple<std::string, int, int>;
+    std::map<Entry, unsigned> usage;
+    unsigned replacements = 0, xor_draws = 0;
+    unsigned compared = 0;
+    auto check = [&](const char* label, bool hud_only = false) {
+        prepare(p.page.hud);
+        prepare(p.page.tiles);
+        prepare(p.page.overlay);
+        std::vector<def::InspectedPart> parts;
+        w.render_level({0, 0, 320, 200}, &parts);
+        CHECK(!parts.empty());
+        SDL_Rect rect{0, 0, 320, 200};
+        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), &rect), SDL_DestroySurface);
+        CHECK(frame);
+        std::vector<def::Color> pixels(frame->w * frame->h);
+        CHECK(SDL_ConvertPixels(frame->w, frame->h, frame->format, frame->pixels, frame->pitch,
+                                SDL_PIXELFORMAT_RGBA32, pixels.data(), frame->w * 4));
+        for (int y = 0; y < 200; ++y) {
+            if (hud_only && y >= 16 && y < 166) continue;
+            for (int x = 0; x < 320; ++x) {
+                auto index = p.pixels[y * 320 + x];
+                const auto expected = p.palettes[p.mode][index];
+                const auto actual = pixels[y * frame->w + x];
+                if (actual != expected) {
+                    std::cerr << "mode " << mode << " " << label << " step " << s.steps << " at " << x << "," << y
+                              << " index " << int(index) << " got " << int(actual.r) << "," << int(actual.g)
+                              << "," << int(actual.b) << "\n";
+                    throw std::runtime_error("Page draw differs from indexed output");
+                }
+            }
+        }
+        // A second draw of the same publication must only change the art.
+        std::vector<def::InspectedPart> hd;
+        w.hd = true;
+        w.render_level({0, 0, 320, 200}, &hd);
+        w.hd = false;
+        CHECK(hd.size() == parts.size());
+        for (size_t i = 0; i < parts.size(); ++i) {
+            const auto& a = parts[i].object;
+            const auto& b = hd[i].object;
+            CHECK(a.id == b.id && a.position == b.position && a.size == b.size && a.asset == b.asset);
+            CHECK(a.animation == b.animation && a.effect_phase == b.effect_phase);
+            const bool page = PageArt::owns(a.asset);
+            const auto stem = page ? PageArt::stem(a.asset) : std::to_string(std::uint16_t(a.asset));
+            ++usage[{stem, int(a.size.width), int(a.size.height)}];
+            if (parts[i].source == "indexed XOR") ++xor_draws;
+            if (page) {
+                CHECK(hd[i].source == "image" && hd[i].tex_width == 2 * a.size.width &&
+                      hd[i].tex_height == 2 * a.size.height);
+                ++replacements;
+            }
+        }
+        if (std::string_view(label) == "start") {
+            def::sdl::SurfacePtr marker(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+            def::Color c{};
+            CHECK(marker && SDL_ReadSurfacePixel(marker.get(), 0, 12, &c.r, &c.g, &c.b, &c.a));
+            CHECK((c == def::Color{23, 57, 91, 255}));
+        }
+        ++compared;
+    };
+
+    auto step = [&](int dir, int key = 0) {
+        frame_input input{};
+        input.dir = dir;
+        input.key = key;
+        input.menu_key = key >> 8;
+        s.step(input);
+        w.scene.publish(s);
+    };
+    for (int i = 0; i < 32; ++i) {
+        step(DIR_NONE);
+        if (!i || i % 6 == 0) check("title");
+    }
+    for (int i = 0; i < 10 && g.mode != MODE_PLAY; ++i) step(DIR_NONE, 0x3920);
+    CHECK(w.scene.ready());
+    check("start");
+    for (int i = 0; i < 24; ++i) step(DIR_E);
+    check("walking");
+    // The full-screen panel, help pages and pause are entered through
+    // the same sampled keys as live play.
+    auto open = [&](int key) {
+        for (int i = 0; i < 12 && !g.seq.menu.pc; ++i) step(DIR_NONE, key);
+        CHECK(g.seq.menu.pc);
+    };
+    auto close = [&](int key) {
+        for (int i = 0; i < 32 && g.seq.menu.pc; ++i) step(DIR_NONE, key);
+        CHECK(!g.seq.menu.pc);
+    };
+    open(0x3b00);
+    check("help 1");
+    step(DIR_NONE, 0x3920);
+    check("help 2");
+    step(DIR_NONE, 0x3920);
+    check("help 3");
+    close(0x011b);
+    open(0x3c00);
+    check("panel");
+    close(0x011b);
+    open(0x4300);
+    check("pause");
+    close(0x4300);
+
+    // Exercise incremental HUD updates without inventing level routes.
+    auto apply = [&] {
+        unsigned failed{};
+        CHECK(present_frame(&p, &s.out, &failed));
+        w.scene.publish(s);
+        s.out = {};
+    };
+    s.out = {};
+    g.inv.jetpack_fuel = 60;
+    draw_status_meter(&g, &s.out);
+    out_draw(&s.out, DRAW_XOR_SPRITE, 0, 170, SPRITE_STATUS, 0);
+    out_draw(&s.out, DRAW_XOR_SPRITE, 240, 170, SPRITE_STATUS, 1);
+    out_draw(&s.out, DRAW_XOR_SPRITE, 72, 184, SPRITE_STATUS, 5);
+    apply();
+    check("full inventory", true);
+    for (int fuel = 60; fuel > 0; --fuel) {
+        out_draw(&s.out, DRAW_XOR_SPRITE, 74 + 2 * fuel, 174, SPRITE_METER_BAR, 0);
+        apply();
+        check("meter", true);
+    }
+    out_draw(&s.out, DRAW_XOR_SPRITE, 72, 170, SPRITE_METER_LABEL, 0);
+    out_draw(&s.out, DRAW_XOR_SPRITE, 0, 170, SPRITE_STATUS, 0);
+    out_draw(&s.out, DRAW_XOR_SPRITE, 240, 170, SPRITE_STATUS, 1);
+    out_draw(&s.out, DRAW_XOR_SPRITE, 288, 0, SPRITE_STATUS, 6);
+    --g.lives;
+    apply();
+    check("lost life", true);
+    g.score = 21039;
+    update_score(&g, &s.out);
+    apply();
+    check("extra life", true);
+
+    // Drive the original corridor and ending routines. Entering with the
+    // door flag set tests presentation and cannot prove level reachability.
+    auto assets = std::make_unique<Assets>(data);
+    auto& r = assets->data.game;
+    world_io io{};
+    io.player = [](void*, uint32_t) { frame_input in{}; in.dir = DIR_E; return in; };
+    int16_t pending = 0;
+    io.ctx = &pending;
+    io.key_peek = [](void* ctx, uint32_t) -> int16_t { return *static_cast<int16_t*>(ctx); };
+    io.key_take = [](void* ctx, uint32_t) { *static_cast<int16_t*>(ctx) = 0; };
+    for (int level = 0; level < LEVEL_COUNT; ++level) {
+        CHECK(g.level.index == level);
+        g.seq = {};
+        g.seq.stepping = 1;
+        g.level.done = 1;
+        g.inv.got_trophy = 1;
+        if (level) {
+            out_draw(&s.out, DRAW_XOR_SPRITE, 72, 184, SPRITE_STATUS, 5);
+            apply();
+        }
+        bool corridor = false;
+        int ending = 0;
+        for (int i = 0; i < 520; ++i) {
+            g.seq.yielded = 0;
+            level_complete(&g, &r, &io, &s.out);
+            ++s.steps;
+            apply();
+            if (g.seq.ending.pc) {
+                check("ending");
+                if (++ending == 16) pending = 0x3920;
+            } else if (g.seq.complete.pc == 2 && (!corridor || i % 83 == 0)) {
+                check("corridor");
+                corridor = true;
+            } else if (g.seq.wait_input.pc && i % 5 == 0) {
+                CHECK(w.scene.ready());
+                check("arrival");
+            }
+            if (!g.seq.complete.pc) break;
+        }
+        CHECK(corridor);
+        if (level == LEVEL_COUNT - 1) {
+            CHECK(ending == 16 && g.game_over && !g.seq.ending.pc && !pending);
+            check("ending exit");
+        }
+        else CHECK(!g.seq.complete.pc && g.level.index == level + 1);
+    }
+    g.seq = {};
+    g.seq.stepping = 1;
+    g.score = 98765;
+    for (int i = 0; i < 20; ++i) {
+        g.seq.yielded = 0;
+        game_check_high_score(&g, &r, &io, &s.out);
+        apply();
+        if (g.seq.high_score.pc == 2) break;
+    }
+    CHECK(g.seq.high_score.pc == 2);
+    check("high score");
+    bool saved = false;
+    for (auto key : {0x1e61, 0x3062, 0x0e08, 0x2e63, 0x2064, 0x1c0d}) {
+        pending = int16_t(key);
+        for (int i = 0; pending && i < 10; ++i) {
+            g.seq.yielded = 0;
+            game_check_high_score(&g, &r, &io, &s.out);
+            saved |= s.out.scores_dirty;
+            apply();
+        }
+        CHECK(!pending);
+        check("initials");
+    }
+    CHECK(saved && !g.seq.high_score.pc);
+    CHECK(std::string_view(g.score_file[0].initials, 3) == "ACD");
+
+    g.seq = {};
+    g.seq.stepping = 1;
+    init_game_state(&g, &s.out);
+    load_level(&g, &r, &s.out);
+    redraw_screen(&g, &io, &s.out);
+    apply();
+    for (int i = 0; i < 32; ++i) {
+        g.seq.yielded = 0;
+        if (i == 31) pending = 0x3920;
+        game_check_high_score(&g, &r, &io, &s.out);
+        apply();
+        if (i % 5 == 0) check("game over");
+    }
+    CHECK(!g.seq.high_score.pc);
+    pending = 0;
+    // All four authored entry points, seeded just before the warp check.
+    for (int level : {4, 7, 8, 9}) {
+        g.seq = {};
+        g.seq.stepping = 1;
+        init_game_state(&g, &s.out);
+        g.level.index = level;
+        load_level(&g, &r, &s.out);
+        redraw_screen(&g, &io, &s.out);
+        apply();
+        g.dave.x = 0;
+        g.dave.y = 0;
+        for (int i = 0; i < 300; ++i) {
+            g.seq.yielded = 0;
+            check_warp_transition(&g, &r, &io, &s.out);
+            ++s.steps;
+            apply();
+            if (g.seq.warp.pc == 7 || (i > 1 && !g.seq.wait_input.pc && i % 31 == 0))
+                check("warp");
+            if (!g.seq.warp.pc) break;
+        }
+        CHECK(g.level.in_warp_zone && g.level.warp_return == level && g.level.warp_used[level]);
+    }
+    // Start from each map and run normal retrace steps including movement,
+    // fire input, jumps, enemy actions and any resulting deaths.
+    for (int level = 0; level < LEVEL_COUNT; ++level) {
+        g.seq = {};
+        g.seq.stepping = 1;
+        s.out = {};
+        init_game_state(&g, &s.out);
+        g.mode = MODE_PLAY;
+        g.level.index = level;
+        load_level(&g, &r, &s.out);
+        redraw_screen(&g, &io, &s.out);
+        apply();
+        CHECK(w.scene.ready());
+        const int start = g.dave.x;
+        bool moved = false;
+        for (int tick = 0; tick < 240; ++tick) {
+            frame_input in{};
+            in.dir = tick % 85 < 22 ? DIR_NE : DIR_E;
+            in.fire = (tick / 12) & 1;
+            s.step(in);
+            w.scene.publish(s);
+            moved |= g.dave.x != start;
+            check("level play");
+        }
+        CHECK(moved);
+    }
+    if (manifest) {
+        for (const auto& [entry, count] : usage) {
+            const auto& [stem, width, height] = entry;
+            *manifest << mode_name << '/' << stem << '\t' << width << '\t' << height << '\t' << count << '\n';
+        }
+    }
+    CHECK(replacements && xor_draws);
+    std::cout << mode_name << " matched " << compared << " samples, " << replacements << " HD page draws, "
+              << xor_draws << " XOR composites, " << usage.size() << " observed image keys\n";
+}
+} // namespace
+
+int main(int argc, char** argv) try {
+    if (argc != 2 && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
+        throw std::invalid_argument("page_test DATA [--manifest TSV]");
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) return 2;
+    client::SDLGuard guard;
+    std::ofstream manifest;
+    if (argc == 4) {
+        manifest.exceptions(std::ios::failbit | std::ios::badbit);
+        manifest.open(argv[3]);
+        manifest << "stem\twidth\theight\tsubmissions\n";
+    }
+    for (int i = 1; i <= 3; ++i) exercise(argv[1], i, argc == 4 ? &manifest : nullptr);
+    if (argc == 4) manifest.close();
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

@@ -1,13 +1,14 @@
-"""Compare the SDL keyboard adapter and retrace session to a cached VGA level1_complete run."""
+"""Compare a native SDL session to a locally captured VGA route."""
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from route_input import samples
 
 
-def compare(exe, data, run):
+def compare(exe, data, run, end_level=1, end_score=3200):
     def records(name):
         return [json.loads(row) for row in (run / (name + ".jsonl")).read_text().splitlines()]
 
@@ -24,10 +25,10 @@ def compare(exe, data, run):
     if (summary["video"] != "vga" or len(ticks) != summary["ticks"] or
             len(sounds) != summary["sound_requests"] or len(retraces) != summary["retraces"]):
         raise ValueError("Incomplete or incompatible capture")
-    if not ticks or len(ticks) != len(expected) or ticks[-1]["level"] != 1 or ticks[-1]["score"] != 3200:
-        raise ValueError("Expected complete level1_complete VGA evidence")
-    keys = ["space", "right", "pageup", "left", "up"]
-    flags = [0] + [sum(1 << keys.index(k) for k in row["script_keys"]) for row in retraces]
+    if (not ticks or len(ticks) != len(expected) or ticks[-1]["level"] != end_level or
+            ticks[-1]["score"] != end_score):
+        raise ValueError(f"Expected complete VGA route ending at level index {end_level} with score exactly {end_score}")
+    flags = samples(run, retraces)
     with tempfile.TemporaryDirectory() as work:
         log, pixels = Path(work) / "trace", Path(work) / "frames"
         subprocess.run([exe, data, log, pixels], input="\n".join(map(str, flags)), text=True, check=True)
@@ -50,8 +51,6 @@ def compare(exe, data, run):
                 offset += size + 12
             else:
                 errors.append(f"{snapshot.name}: missing indexed palette")
-        # Align top-level calls to absolute WaitVBL exits. Local sprite
-        # tables have mode-dependent IDs, so compare coordinates for those.
         codes = {"DRAW_TILE": (1, 3), "DRAW_XOR_SPRITE": (2, 2), "DRAW_PIC": (20, 2),
                  "DRAW_ERASE_DAVE": (22, 0), "DRAW_DAVE": (23, 2), "DRAW_LEVEL_VIEW": (25, 2),
                  "DRAW_VIEW_BORDERS": (26, 0), "DRAW_SET_VIDEO_MODE": (27, 0), "DRAW_PRINT_STRING": (30, 0)}
@@ -87,8 +86,6 @@ def compare(exe, data, run):
                     if v != t[k]:
                         errors.append(f"Tick {i+1} {k} {v}, expected {t[k]}")
                 frame = file.read(64000)
-                # Tick 1 precedes the first VGA mode set (DAVE.C main, HARDWARE.C set_video_mode).
-                # A000 in DOS text mode is not the game's picture. Check native startup separately.
                 if i == 0 and frame != bytes(64000):
                     errors.append("Native startup buffer is not clear")
                 if i > 0 and hashlib.sha1(frame).hexdigest() != expected[i]:
@@ -96,8 +93,10 @@ def compare(exe, data, run):
         if errors:
             raise SystemExit(f"{len(errors)} mismatches\n" + "\n".join(errors[:12]))
         print(f"Matched {len(actual)} tick heads ({len(fields)} fields), {len(expected)-1} VGA frames, {len(commands)} ordered draws, "
-              f"{len(retraces)} waits, {len(sounds)} sound requests, {len(snapshots)} PNG palettes")
+              f"{len(retraces)} waits, {len(sounds)} sound requests, {len(snapshots)} PNG palettes; "
+              f"final level index {ticks[-1]['level']}, score {ticks[-1]['score']}")
 
 
 if __name__ == "__main__":
-    compare(*map(Path, sys.argv[1:]))
+    compare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]),
+            *(map(int, sys.argv[4:]) if len(sys.argv) > 4 else ()))

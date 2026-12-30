@@ -83,11 +83,7 @@ def::LogicalSize present_size(const present* p, int id) {
     return im ? def::LogicalSize{double(im->width), double(im->height)} : def::LogicalSize{};
 }
 static int shifted_id(const struct present* p, int id, int x) {
-    if (p->mode == DATA_MODE_EGA)
-        return id + ((uint16_t)x & 6) / 2;
-    if (p->mode == DATA_MODE_CGA)
-        return id + ((uint16_t)x & 2) / 2;
-    return id;
+    return id + (uint16_t(x) & present_shift_mask(p->mode)) / 2;
 }
 
 static int aligned_x(const struct present* p, int x) {
@@ -336,26 +332,34 @@ static void borders(struct present* p) {
     }
 }
 
-int present_char(present* p, int x, int y, unsigned ch) {
-    const auto* font = p->catalog->find(font_key(p->mode));
-    if (!font || ch >= 128 || y < 0 || y >= 25)
-        return 0;
+IndexedBitmap present_glyph(const present& screen, unsigned mode, unsigned ch, int xor_mask) {
+    const auto* font = screen.catalog->find(font_key(mode));
+    if (!font || ch >= 128)
+        throw std::invalid_argument("Invalid Dave glyph");
     int gx = int(ch % 16) * 8, gy = int(ch / 16) * 8;
     IndexedBitmap glyph{8, 8, std::vector<uint8_t>(64)};
     for (int sy = 0; sy < 8; ++sy)
         for (int sx = 0; sx < 8; ++sx) {
             unsigned v = font->pixels[(gy + sy) * DATA_FONT_WIDTH + gx + sx];
-            if (p->mode == DATA_MODE_EGA)
+            if (mode == DATA_MODE_EGA)
                 v = (v & 1u) ? 15u : 0u;
-            unsigned mask = uint16_t(p->xor_mask);
-            if (p->mode == DATA_MODE_EGA)
+            unsigned mask = uint16_t(xor_mask);
+            if (mode == DATA_MODE_EGA)
                 mask = ((mask >> (7 - sx)) & 1u) ? 15u : 0u;
-            else if (p->mode == DATA_MODE_CGA)
+            else if (mode == DATA_MODE_CGA)
                 mask = (mask >> (sx / 4 * 8 + 6 - sx % 4 * 2)) & 3u;
             else
                 mask = (mask >> (sx % 2 * 8)) & 255u;
             glyph.pixels[sy * 8 + sx] = uint8_t(v ^ mask);
         }
+    return glyph;
+}
+
+int present_char(present* p, int x, int y, unsigned ch) {
+    if (ch >= 128 || y < 0 || y >= 25)
+        return 0;
+    auto glyph = present_glyph(*p, p->mode, ch, p->xor_mask);
+    p->page.glyph(p->mode, x, y, ch, p->xor_mask != 0);
     stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x * 8, y * 8, glyph, IndexBlend::Copy, nullptr, -1, 0,
           PRESENT_HEIGHT, true);
     return 1;
@@ -377,6 +381,14 @@ int present_string(struct present* p, const char* text) {
 int present_window(struct present* p, int x1, int y1, int x2, int y2) {
     if (x1 > x2 || y1 > y2)
         return 0;
+    // A bottom prompt leaves animated world tiles running. Help panels
+    // own their embedded tile draws until the next level view.
+    p->page.window = y1 * 8 < 166;
+    std::erase_if(p->page.overlay.objects, [&](const auto& obj) {
+        return obj.position.x >= x1 * 8 && obj.position.y >= y1 * 8 &&
+               obj.position.x + obj.size.width <= (x2 + 1) * 8 &&
+               obj.position.y + obj.size.height <= (y2 + 1) * 8;
+    });
     p->win_x1 = (int16_t)x1;
     p->win_y1 = (int16_t)y1;
     p->win_x2 = (int16_t)x2;
@@ -544,11 +556,25 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
     int a = cmd->a, b = cmd->b, c = cmd->c, d = cmd->d;
     switch (cmd->op) {
     case DRAW_TILE:
-        return tile(p, a, b, c);
-    case DRAW_XOR_SPRITE:
-        return blit(p, a, b, present_sprite_id(p, c, d), 1);
-    case DRAW_MASKED_SPRITE:
-        return present_masked(p, a, b, present_sprite_id(p, c, d), present_sprite_id(p, c + 1, d));
+        if (!tile(p, a, b, c))
+            return 0;
+        p->page.tile(p->mode, a, b, c);
+        return 1;
+    case DRAW_XOR_SPRITE: {
+        const int id = present_sprite_id(p, c, d);
+        if (!blit(p, a, b, id, 1))
+            return 0;
+        if (c >= SPRITE_STATUS && c <= SPRITE_METER_BAR)
+            p->page.status(*p, c, d, id, a, b);
+        return 1;
+    }
+    case DRAW_MASKED_SPRITE: {
+        const int id = present_sprite_id(p, c, d), mask = present_sprite_id(p, c + 1, d);
+        if (!present_masked(p, a, b, id, mask))
+            return 0;
+        p->page.masked(*p, shifted_id(p, id, a), shifted_id(p, mask, a), aligned_x(p, a), b);
+        return 1;
+    }
     case DRAW_CHAR:
         return present_char(p, a == -1 ? p->text_x : a, b == -1 ? p->text_y : b, (unsigned)c);
     case DRAW_TEXT_WINDOW:
@@ -558,8 +584,12 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
     case DRAW_KEY_NAME:
         return key_name(p, a);
     case DRAW_PIC: {
-        if (c == PIC_CONFIG && d >= 0)
-            return present_picture(p, a, b, (unsigned)d);
+        if (c == PIC_CONFIG && d >= 0) {
+            if (!present_picture(p, a, b, unsigned(d)))
+                return 0;
+            p->page.picture(*p, unsigned(d), aligned_x(p, a), b, false);
+            return 1;
+        }
         int id;
         if (c == PIC_DIGIT && d >= 0 && d <= 9)
             id = p->constants->g_tile_digit0[p->mode] + d;
@@ -567,13 +597,26 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
             id = p->constants->g_title_anim_tiles[p->mode * 4 + (unsigned)d];
         else
             return 0;
-        return blit(p, a, b, id, 0);
+        if (!blit(p, a, b, id, 0))
+            return 0;
+        if (c == PIC_DIGIT)
+            p->page.digit(*p, id, a, b);
+        else
+            p->page.picture(*p, unsigned(id), a, b, true);
+        return 1;
     }
     case DRAW_ERASE_DAVE:
         restore_under(p);
         p->player_visible = false;
         return 1;
     case DRAW_DAVE:
+        // The jump counter wraps to the top of the byte range before
+        // entering the tube. No rows intersect the visible playing area.
+        if (b >= PRESENT_HEIGHT && b <= UINT8_MAX) {
+            p->saved.valid = 0;
+            p->player_visible = false;
+            return 1;
+        }
         if (!save_under(p, a, b) || !present_masked(p, a, b, p->dave_sprite, p->dave_mask))
             return 0;
         p->player_visible = true;
@@ -587,6 +630,9 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
     case DRAW_LEVEL_VIEW: {
         if (!out || c < 0 || c >= out->n_views || c >= OUTPUT_MAX_VIEWS || b < 0 || b > 80)
             return 0;
+        p->page.window = false;
+        p->page.tiles.objects.clear();
+        p->page.overlay.objects.clear();
         for (int row = 0; row < LEVEL_ROWS; row++)
             for (int col = 0; col < VIEW_COLUMNS; col++)
                 if (!tile(p, col, row, out->views[c][row][col]))
@@ -595,12 +641,14 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
     }
     case DRAW_VIEW_BORDERS:
         borders(p);
+        p->page.borders(p->mode);
         return 1;
     case DRAW_SET_VIDEO_MODE:
         /* a is the original g_video_mode (1 CGA, 2 EGA, 3 VGA). Zero
          * arguments from older game producers mean the selected mode. */
         if (a >= 1 && a <= 3)
             p->mode = (unsigned)(a - 1);
+        p->page.reset();
         memset(p->pixels, 0, sizeof(p->pixels));
         p->player_visible = false;
         return 1;

@@ -24,17 +24,20 @@ std::vector<std::uint8_t> read_file(const char* path) {
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
-std::uint16_t bios_word(int scan) { return scan == 57 ? 0x3920 : static_cast<std::uint16_t>(scan << 8); }
+std::uint16_t bios_word(int scan) {
+    if (scan == 29 || scan == 56) return 0;
+    return scan == 57 ? 0x3920 : static_cast<std::uint16_t>(scan << 8);
+}
 
 struct Inputs {
     std::array<std::uint8_t, 128> down{};
     std::uint16_t pending{};
     int prior{};
 
-    frame_input sample(settings& config, int flags, std::uint32_t seconds) {
-        constexpr int scans[] = {57, 77, 73, 75, 72};
-        constexpr int bits[] = {1, 2, 4, 8, 16};
-        for (int i = 0; i < 5; ++i) {
+    frame_input sample(settings& config, int flags, int taps, std::uint32_t seconds) {
+        constexpr int scans[] = {57, 77, 73, 75, 72, 56, 29, 80, 71, 79};
+        constexpr int bits[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512};
+        for (int i = 0; i < int(std::size(scans)); ++i) {
             if (!(flags & bits[i]))
                 down[scans[i]] = 0;
             if ((flags & bits[i]) && !(prior & bits[i])) {
@@ -42,6 +45,8 @@ struct Inputs {
                 pending = bios_word(scans[i]);
             }
         }
+        for (int i = 0; i < int(std::size(scans)); ++i)
+            if (taps & bits[i]) pending = bios_word(scans[i]);
         prior = flags;
         frame_input input{};
         input_settings mapping{};
@@ -109,9 +114,9 @@ int main(int argc, char** argv) {
         Simulation simulation(assets.game, assets.sounds, config);
         Inputs inputs;
         snapshot(log, simulation.state, 0);
-        int flags = 0;
-        while (std::cin >> flags) {
-            auto input = inputs.sample(simulation.config, flags, 0);
+        int sample = 0;
+        while (std::cin >> sample) {
+            auto input = inputs.sample(simulation.config, sample & 0xffff, sample >> 16, 0);
             Trace trace{log, simulation.steps};
             simulation.observer = observe;
             simulation.observer_context = &trace;

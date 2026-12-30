@@ -1,29 +1,30 @@
-"""Verify game-only Dave simulation against an existing DOS capture."""
+"""Verify game-only Dave simulation against a local DOS route capture."""
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from route_input import samples
 
 FIELDS = ("game_state score lives level player_x player_y view_column dave_state game_over "
           "has_gun got_trophy has_jetpack jetpack_fuel level_done death_timer input_dir dave_facing").split()
-KEYS = ["space", "right", "pageup", "left", "up"]
 
 
 def records(run, name):
     return [json.loads(row) for row in (run / (name + ".jsonl")).read_text().splitlines()]
 
 
-def compare(exe, data, run):
+def compare(exe, data, run, end_level=1, end_score=3200):
     summary = json.loads((run / "summary.json").read_text())
     ticks, retraces, sounds = (records(run, name) for name in ("ticks", "retraces", "sounds"))
-    for name in ("DAVE.EXE",):
-        if hashlib.sha1((data / name).read_bytes()).hexdigest() != summary["files"][name]["sha1"]:
-            raise ValueError(f"{name} differs from the DOS capture")
-    if summary["video"] != "vga" or len(ticks) != summary["ticks"]:
-        raise ValueError("Expected a complete VGA level1_complete capture")
-    flags = [0] + [sum(1 << KEYS.index(k) for k in row["script_keys"]) for row in retraces]
+    if hashlib.sha1((data / "DAVE.EXE").read_bytes()).hexdigest() != summary["files"]["DAVE.EXE"]["sha1"]:
+        raise ValueError("DAVE.EXE differs from the DOS capture")
+    if (summary["video"] != "vga" or len(ticks) != summary["ticks"] or not ticks or
+            len(retraces) != summary["retraces"] or len(sounds) != summary["sound_requests"] or
+            ticks[-1]["level"] != end_level or ticks[-1]["score"] != end_score):
+        raise ValueError(f"Expected a complete VGA route ending at level index {end_level} with score exactly {end_score}")
+    flags = samples(run, retraces)
     with tempfile.TemporaryDirectory() as work:
         trace = Path(work) / "trace"
         subprocess.run([exe, str(data / "DAVE.EXE"), str(trace)],
@@ -46,8 +47,10 @@ def compare(exe, data, run):
                     break
         if errors:
             raise SystemExit("\n".join(errors[:12]))
-        print(f"Logic only: matched {len(state)} tick heads, {len(retraces)} waits, {len(sounds)} sounds")
+        print(f"Logic only: matched {len(state)} tick heads, {len(retraces)} waits, {len(sounds)} sounds; "
+              f"final level index {ticks[-1]['level']}, score {ticks[-1]['score']}")
 
 
 if __name__ == "__main__":
-    compare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    compare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]),
+            *(map(int, sys.argv[4:]) if len(sys.argv) > 4 else ()))

@@ -1,6 +1,6 @@
 # Dave on Definitive Engine
 
-Windows client tested with Definitive Engine `7754185`. The native C11 rules run without SDL, game art or a graphics device. The client imports the owner's original data and never executes the DOS program. Optional reference checks use a separate checkout.
+The Windows client uses the sibling Definitive Engine checkout. The native C11 rules run without SDL, game art or a graphics device. The client imports the owner's original data and never executes the DOS program. Optional reference checks use a separate checkout.
 
 ## Build and play
 
@@ -20,15 +20,27 @@ For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `dist/Da
 
 Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 configures controls, sound and video, F9 pauses and Esc opens the game's quit prompt. F11 or Alt+Enter toggles fullscreen. F12 opens the output menu with filters, interpolation, HD art, stereo, mute and display scale. Display scale defaults to Fit, which preserves the 4:3 image while using the largest available window area. Integer keeps the logical image dimensions at whole-number multiples when the window permits. Stretch fills the output area. This menu pauses game time. Muting the host leaves native sound timing intact.
 
-Gamepads map to default keys. Use the D-pad for directions, the south button for Up, west for Ctrl, east for Alt, north for Enter and Start for the output menu. Use the keyboard for text and confirmation prompts. Physical gamepads and mobile touch play remain unverified.
+Gamepads map to default keys. Use the D-pad for directions, the south button for Up, west for Ctrl, east for Alt, north for Enter and Start for the output menu. On a touch screen, drag from the left side to steer. Up jumps. Hold Fire to start, then move to leave the blinking start position. Menu opens the host options. Use Touch controls or F2 inside these options to move or resize controls. Saving a layout persists it in the SDL preferences directory.
+
+Space or Fire leaves the ending. At the initials prompt, use the physical keyboard, the touch grid or the gamepad. Move with the D-pad, select with south, delete with east and confirm with Start. The virtual keyboard waits for the game's cursor to accept each press. Original F-key dialogs still use keyboard shortcuts. Physical controllers and touch hardware have not been tested with this build.
 
 Enable **Stereo** in F12 or pass `--stereo` to position effects at their logical screen coordinates. The default is mono. Global sounds stay centered. A sound only changes position when its tone starts. Ignored requests have no effect.
 
 ## Presentation
 
-The default path keeps the original ordered indexed drawing. Both paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. Menus, transitions and status bars use the classic picture. The enhanced path uses cutouts for XOR sprites, so overlapping colors can differ. The 4:3 view and collision coordinates stay fixed.
+The default path keeps the original ordered indexed drawing. Both paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. The scene draws the HUD independently of camera motion. With HD enabled and a pack for the active display mode, it also draws the title, menus, help, level transitions, warp, ending and scores. The client maintains the indexed picture for instant switching and regression tests. The 4:3 view and collision coordinates stay fixed.
 
 Install optional replacements next to the executable under `hd/cga`, `hd/ega` or `hd/vga`. Alternatively, `--hd-dir DIR` selects the parent of these directories and enables replacements. Use the mode's decimal image ID as the file name, for example `vga/0.bmp` for tile zero. For a live palette-linked replacement, save an 8-bit indexed BMP as `ID.idx.bmp`. Its indices use the current game palette, so palette changes recolor the replacement without changing the indexed framebuffer. Index zero is transparent for sprite images and tiles stay opaque. The loader prefers a valid indexed BMP, then tries the painted `ID.bmp` format with RGB (255, 0, 255) transparency. A 16 by 16 tile accepts a square BMP at 32, 48, 64, 80, 96, 112 or 128 pixels. Sprites use the unshifted image ID and the same integer factors on both axes. Restart after editing files. Missing and invalid files retain the base art. No replacements are bundled.
+
+Page images follow the same density and extension rules. Use the relative paths below inside each display mode directory.
+
+| Stem | Contents |
+|---|---|
+| `hud/<id>`, `hud/border` | Score, lives, inventory, two-pixel fuel units and the horizontal rules |
+| `font/normal/<code>`, `font/inverse/<code>` | 8 × 8 cells, decimal character codes |
+| `title/<id>`, `panel/<id>`, `help/<id>`, `warp/<id>` | Animated logo pieces, F2 pictures, masked examples and tube signs |
+
+In indexed packs, status icons, fuel units, help characters and warp signs use transparent index zero. Digits, borders, panel pictures and glyphs are opaque. The scene composes native XOR and partial-mask sprites over indexed art. An overlap with a replacement uses a cutout. HD mode omits stale native fragments left by tile rewrites.
 
 To replace the explosion cycle, put a horizontal `explosion.idx.bmp` or `explosion.bmp` strip in `hd/cga/clips`, `hd/ega/clips` or `hd/vga/clips`. Use transparent index zero for indexed art or magenta for painted art. Each frame has the original logical size at a uniform 1×–8× density. The clip loads on first use in each mode and follows the HD toggle. A missing or invalid clip falls back to individual sprite replacements and then to the original art.
 
@@ -47,14 +59,27 @@ ctest --test-dir build-core --output-on-failure --no-tests=error
 
 Without `DAVE_DATA`, CTest runs the synthetic continuation checks and any available upstream tests. With local data, `game_scene` checks fractional motion, camera movement, slot reuse, cuts and simulation independence in all three modes. `reference_video` compares 20,000 retraces per mode against the independent C renderer on the same command batches. Set `-DDAVE_REFERENCE_TESTS=OFF` for a standalone build. With SDL, it also enables title comparisons and a simulated keyboard session with focus loss, menu pause, filter changes, mute, interpolation and readback of a synthetic HD tile. The reference executable runs on local copies under the build tree. Its phase-zero title is corrected for the two animated tiles using the initial phase measured in DOS. Later title entries have no calibration.
 
-For the DOS comparison supply a cached VGA `level1_complete` run from the reference repository's `tools/oracle.py` with its original scenario and draw and retrace logs. The test needs Python 3.10+ and does not launch an emulator.
+The optional DOS tests require Python 3.10+ and local VGA captures from `tools/oracle.py` with the scenario script, draw log, frame hashes and retraces. Set any subset of the three paths. The tests read the captures offline.
 
 ```powershell
-cmake -S . -B build -DDAVE_LEVEL1=D:/Prog/dave_engine/build/original/level1/run1
+$oracle = 'D:/Prog/dave_engine/build/original/build/oracle'
+cmake -S . -B build -DDAVE_LEVEL1=D:/Prog/dave_engine/build/original/level1/run1 "-DDAVE_ROUTE_123=$oracle/levels_1_to_3/run1" "-DDAVE_ROUTE_5=$oracle/warp_zone_level5/run1"
 cmake --build build -j6
-ctest --test-dir build -R "dos_level1|logic_level1" -V
+ctest --test-dir build -R "dos_|logic_|sdl_pages" -V
+$env:SDL_VIDEO_DRIVER='dummy'
+$env:SDL_AUDIO_DRIVER='dummy'
+$env:SDL_RENDER_DRIVER='software'
+./build/page_test.exe ../dave_recon/assets --manifest build/observed-art.tsv
 ```
 
-The test reconstructs keyboard changes from the script keys at each retrace and runs the normal session. An observer records boundaries inside each output batch. The separate `logic_level1` check feeds the same route through `dave_logic`, which loads game resources and speaker timing from `DAVE.EXE` without linking the image decoders or loading `EGADAVE.DAV`. The comparator checks 17 fields, picture hashes after VGA activation, VGA palette entries against available indexed PNGs, ordered top-level draw types and selected arguments, wait positions and sound request IDs. It covers the first level through the start of level two. It does not establish a complete campaign or sample-perfect sound match.
+The SDL and logic-only runners replay held keys and same-time down/up pairs. The latter runs `dave_logic` with only rules and speaker data from `DAVE.EXE`. Both check 17 fields, wait positions and sound requests. The SDL runner also compares indexed images at tick boundaries, palettes when available, ordered top-level draws and selected arguments. It compares a separate 320 × 200 software scene readback against the classic output after every input sample.
+
+| DOS capture | Tick heads | VGA frames | Ordered draws | Retraces | Sound requests | Final score |
+|---|---:|---:|---:|---:|---:|---:|
+| level1_complete | 944 | 943 | 1,902 | 2,138 | 183 | 3,200 |
+| levels_1_to_3 | 5,213 | 5,212 | 15,570 | 7,406 | 685 | 11,350 |
+| warp_zone_level5 | 14,181 | 14,180 | 42,632 | 17,859 | 2,943 | 20,300 |
+
+The longest route completes levels 1–4, enters the level 5 warp and returns to level 5. The separate page test seeds doors, warp entrances and score states to exercise all ten transitions, four warp entrances, the ending and initials. Starting separately in each of the ten maps, it also compares every retrace of a 240-step movement, jump and fire script in CGA, EGA and VGA. It compares native pixels, then checks logical submissions with generated 2× page replacements. The TSV lists observed image stems, logical dimensions and submission counts. It does not enumerate unvisited poses. A complete unassisted campaign, a finished HD art pack and sample-perfect audio remain unverified.
 
 Keep the commercial data, its derivatives, captures and builds local. The native source checkout has no separate top-level redistribution license. Verify permissions before distributing binaries.
