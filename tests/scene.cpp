@@ -103,5 +103,38 @@ int main(int argc, char** argv) {
         s->state.seq.menu.pc = 0;
         scene.publish(*s);
         CHECK(scene.ready() && scene.sample(0, true).epoch != half.epoch);
+
+        // A replacement may use any frame count. The game still owns the
+        // original four-frame cycle and its 13-retrace timing.
+        auto& explosion = s->state.explosions[0];
+        explosion = {};
+        explosion.active = 1;
+        explosion.life = 110;
+        explosion.anim = 13;
+        explosion.frame = 0;
+        explosion.x = 80;
+        explosion.y = 80;
+        s->out = {};
+        s->out.spawned_explosions = 1;
+        scene.publish(*s);
+        auto initial = scene.sample(0, false);
+        auto find_explosion = [&](const def::SceneSample& sample) -> const def::PresentedObject& {
+            auto it = std::find_if(sample.objects.begin(), sample.objects.end(), [&](const auto& object) {
+                return object.animation &&
+                       object.animation->clip == GameScene::explosion_clip(s->screen.mode);
+            });
+            CHECK(it != sample.objects.end());
+            return *it;
+        };
+        auto initial_phase = find_explosion(initial).animation.value();
+        CHECK(initial_phase.cycles == 0 && initial_phase.instance != 0);
+        s->steps++;
+        explosion.life = 104;
+        s->out = {};
+        scene.publish(*s);
+        auto half_phase = find_explosion(scene.sample(.5, true)).animation.value();
+        CHECK(half_phase.instance == initial_phase.instance);
+        CHECK(std::abs(half_phase.cycles - 3. / 52.) < 1e-12);
+        CHECK(find_explosion(scene.sample(0, false)).animation->cycles == 6. / 52.);
     }
 }

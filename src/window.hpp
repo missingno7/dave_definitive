@@ -78,6 +78,7 @@ struct Window {
     def::sdl::SceneRenderer sprites{display.renderer()};
     bool interpolate{}, hd{}, spatial{};
     std::array<fs::path, DATA_MODE_COUNT> packs{};
+    std::array<bool, DATA_MODE_COUNT> explosion_clips_loaded{};
     Input controls;
     static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
     double elapsed{};
@@ -359,6 +360,24 @@ struct Window {
         auto ren = display.renderer();
         auto sample = scene.sample(elapsed / session->period(), interpolate);
         for (auto& obj : sample.objects) {
+            if (obj.animation && has_pack()) {
+                const unsigned mode = session->screen.mode;
+                if (!explosion_clips_loaded[mode]) {
+                    explosion_clips_loaded[mode] = true;
+                    const auto id = uint16_t(obj.asset);
+                    const auto& meta = session->screen.images.at(mode).at(id);
+                    std::optional<std::uint8_t> transparent;
+                    if (meta.kind == DATA_IMAGE_SPRITE)
+                        transparent = 0;
+                    auto frames = def::sdl::sprite_strip(
+                        packs[mode] / "clips" / "explosion", meta.width, meta.height,
+                        session->screen.palettes[mode], transparent, {255, 0, 255});
+                    if (!frames.empty() &&
+                        !sprites.replace_clip(GameScene::explosion_clip(mode), meta.width, meta.height,
+                                              std::move(frames)))
+                        SDL_Log("Invalid HD explosion clip for display mode %u", mode);
+                }
+            }
             if (sprites.contains(obj.asset))
                 continue;
             auto art = GameScene::sprite(*session, obj.asset);

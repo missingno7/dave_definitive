@@ -5,7 +5,15 @@ namespace {
 uint64_t key(unsigned mode, int id, int mask = -1) {
     return (uint64_t(mask + 1) << 32) | (uint64_t(mode) << 16) | uint16_t(id);
 }
+constexpr double explosion_life = 110.;
+constexpr double explosion_cycle_ticks = 4. * 13.;
 } // namespace
+
+uint64_t GameScene::explosion_clip(unsigned mode) {
+    if (mode >= DATA_MODE_COUNT)
+        throw std::invalid_argument("invalid explosion display mode");
+    return (uint64_t{1} << 63) | mode;
+}
 
 void GameScene::publish(const Session& s) {
     const auto& g = s.state;
@@ -51,7 +59,8 @@ void GameScene::publish(const Session& s) {
                                        {x * 16., (y + 1) * 16.}});
     }
     std::vector<def::VisualObject> objects;
-    auto add = [&](unsigned slot, int id, int x, int y, int mask = -1, bool spawned = false) {
+    auto add = [&](unsigned slot, int id, int x, int y, int mask = -1, bool spawned = false,
+                   std::optional<def::AnimationPhase> animation = {}) {
         auto size = present_size(&p, id);
         if (!size.width || !size.height)
             return;
@@ -60,7 +69,10 @@ void GameScene::publish(const Session& s) {
         def::Point2 pos{double(x), double(y)};
         if (cut || spawned || !last || !def::within_motion_distance(last->position, pos, 16))
             ++generation;
-        objects.push_back({{slot, generation}, key(p.mode, id, mask), size, pos, {}, false});
+        if (animation)
+            animation->instance = generation;
+        objects.push_back({{slot, generation}, key(p.mode, id, mask), size, pos, {}, false,
+                           std::move(animation)});
     };
     if (p.player_visible)
         add(1, p.player_image, p.player_x + column_ * 16, p.player_y, p.player_mask);
@@ -85,7 +97,8 @@ void GameScene::publish(const Session& s) {
         const auto& e = g.explosions[i];
         if (e.active == 1)
             add(bursts + i, present_sprite_id(&p, SPRITE_EXPLOSION, e.frame), e.x + offset, e.y, -1,
-                s.out.spawned_explosions & (1u << i));
+                s.out.spawned_explosions & (1u << i),
+                def::AnimationPhase{explosion_clip(p.mode), (explosion_life - e.life) / explosion_cycle_ticks});
     }
     time_ = s.steps;
     motion_.publish({epoch_, {column_ * 16., 0}, std::move(objects)}, double(time_), 1, [&](const auto& obj) {
@@ -106,7 +119,8 @@ def::SceneSample GameScene::sample(double fraction, bool interpolate) const {
     if (!ready_)
         throw std::logic_error("No level scene");
     const auto& now = motion_.current();
-    auto result = interpolate ? motion_.sample(double(time_) + def::sample_alpha(fraction))
+    auto result = interpolate ? motion_.sample(double(time_) + def::sample_alpha(fraction),
+                                               def::sample_alpha(fraction))
                               : def::sample_scene(now, now, 1);
     result.objects.insert(result.objects.begin(), background_.begin(), background_.end());
     return result;

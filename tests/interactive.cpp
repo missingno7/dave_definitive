@@ -23,6 +23,23 @@ static void save_indexed_bmp(const std::filesystem::path& path, int width, int h
     CHECK(SDL_SaveBMP(image.get(), path.string().c_str()));
 }
 
+static void save_color_strip(const std::filesystem::path& path, int width, int height, int frames) {
+    def::sdl::SurfacePtr image(
+        SDL_CreateSurface(width * frames * 2, height * 2, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+    CHECK(image);
+    constexpr std::array<SDL_Color, 8> colors = {{{230, 20, 40, 255}, {20, 220, 60, 255},
+                                                  {30, 60, 230, 255}, {240, 180, 20, 255},
+                                                  {200, 30, 220, 255}, {20, 200, 210, 255},
+                                                  {220, 220, 220, 255}, {100, 50, 20, 255}}};
+    for (int frame = 0; frame < frames; ++frame) {
+        SDL_Rect cell{frame * width * 2, 0, width * 2, height * 2};
+        CHECK(SDL_FillSurfaceRect(image.get(), &cell,
+                                  SDL_MapSurfaceRGBA(image.get(), colors[frame].r, colors[frame].g,
+                                                     colors[frame].b, colors[frame].a)));
+    }
+    CHECK(SDL_SaveBMP(image.get(), path.string().c_str()));
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO))
         return 2;
@@ -74,6 +91,48 @@ int main(int argc, char** argv) {
     CHECK(w.scene.ready() && !w.hd && !w.interpolate);
 
     const unsigned mode = w.session->screen.mode;
+    const auto explosion_size = present_size(
+        &w.session->screen, present_sprite_id(&w.session->screen, SPRITE_EXPLOSION, 0));
+    CHECK(explosion_size.width > 0 && explosion_size.height > 0);
+    auto clip_path = w.packs[mode] / "clips";
+    fs::create_directories(clip_path);
+    save_color_strip(clip_path / "explosion.bmp", int(explosion_size.width), int(explosion_size.height), 8);
+    auto& explosion = w.session->state.explosions[0];
+    explosion = {};
+    explosion.active = 1;
+    explosion.life = 110;
+    explosion.anim = 13;
+    explosion.frame = 0;
+    explosion.x = 80;
+    explosion.y = 80;
+    w.session->out = {};
+    w.session->out.spawned_explosions = 1;
+    w.scene.publish(*w.session);
+    w.hd = true;
+    w.render_level({0, 0, 320, 200});
+    auto pixel = [&](int x, int y) {
+        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+        CHECK(frame);
+        Uint8 r{}, g{}, b{}, a{};
+        CHECK(SDL_ReadSurfacePixel(frame.get(), x, y, &r, &g, &b, &a));
+        return def::Color{r, g, b, a};
+    };
+    CHECK(pixel(80 + int(explosion_size.width / 2), 80 + int(explosion_size.height / 2)) ==
+          (def::Color{230, 20, 40, 255}));
+    ++w.session->steps;
+    explosion.life = 103;
+    w.session->out = {};
+    w.scene.publish(*w.session);
+    w.render_level({0, 0, 320, 200});
+    CHECK(pixel(80 + int(explosion_size.width / 2), 80 + int(explosion_size.height / 2)) ==
+          (def::Color{20, 220, 60, 255}));
+    CHECK(explosion.life == 103);
+    w.hd = false;
+    w.render_level({0, 0, 320, 200});
+    CHECK(pixel(80 + int(explosion_size.width / 2), 80 + int(explosion_size.height / 2)) !=
+          (def::Color{20, 220, 60, 255}));
+    w.hd = true;
+
     const int player_id = w.session->screen.player_image;
     const auto player_size = present_size(&w.session->screen, player_id);
     CHECK(player_size.width > 0 && player_size.height > 0);
@@ -98,13 +157,6 @@ int main(int argc, char** argv) {
     CHECK(transparent_x >= 0);
     int edge_x = int(std::round(player->position.x - sample.camera.x)) + transparent_x;
     int edge_y = int(std::round(player->position.y - sample.camera.y)) + transparent_y;
-    auto pixel = [&](int x, int y) {
-        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
-        CHECK(frame);
-        Uint8 r{}, g{}, b{}, a{};
-        CHECK(SDL_ReadSurfacePixel(frame.get(), x, y, &r, &g, &b, &a));
-        return def::Color{r, g, b, a};
-    };
     const std::array<std::uint8_t, PRESENT_PIXELS> original_indices = [&] {
         std::array<std::uint8_t, PRESENT_PIXELS> result{};
         std::copy_n(w.session->screen.pixels, result.size(), result.begin());

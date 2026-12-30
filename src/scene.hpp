@@ -17,6 +17,7 @@ class GameScene {
 
 public:
     bool ready() const { return ready_; }
+    static uint64_t explosion_clip(unsigned mode);
     void publish(const Session&);
     def::SceneSample sample(double fraction, bool interpolate) const;
     static def::Sprite sprite(const Session&, uint64_t asset);

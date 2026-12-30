@@ -30,6 +30,10 @@ The default path keeps the original ordered indexed drawing. Both paths use the 
 
 Install optional replacements next to the executable under `hd/cga`, `hd/ega` or `hd/vga`. Alternatively, `--hd-dir DIR` selects the parent of these directories and enables replacements. Use the mode's decimal image ID as the file name, for example `vga/0.bmp` for tile zero. For a live palette-linked replacement, save an 8-bit indexed BMP as `ID.idx.bmp`. Its indices use the current game palette, so palette changes recolor the replacement without changing the indexed framebuffer. Index zero is transparent for sprite images and tiles stay opaque. The loader prefers a valid indexed BMP, then tries the painted `ID.bmp` format with RGB (255, 0, 255) transparency. A 16 by 16 tile accepts a square BMP at 32, 48, 64, 80, 96, 112 or 128 pixels. Sprites use the unshifted image ID and the same integer factors on both axes. Restart after editing files. Missing and invalid files retain the base art. No replacements are bundled.
 
+To replace the explosion cycle, put a horizontal `explosion.idx.bmp` or `explosion.bmp` strip in `hd/cga/clips`, `hd/ega/clips` or `hd/vga/clips`. Use transparent index zero for indexed art or magenta for painted art. Each frame has the original logical size at a uniform 1×–8× density. The clip loads on first use in each mode and follows the HD toggle. A missing or invalid clip falls back to individual sprite replacements and then to the original art.
+
+The four original frames each last 13 retraces. A strip with any supported frame count spans the same 52 retraces and repeats until the explosion expires after 110 retraces. Only the game changes its position and lifetime.
+
 ## Verification
 
 ```powershell
