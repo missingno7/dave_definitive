@@ -301,15 +301,10 @@ struct Window {
         }
         if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)
             key(e.key, int(e.key.scancode));
-        if (e.type == SDL_EVENT_GAMEPAD_ADDED)
-            pads.connect(e.gdevice.which);
-        if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
-            int id = pads.disconnect(e.gdevice.which);
-            if (id >= 0)
-                controls.disconnect(id);
-        }
+        const int id = pads.route(e);
+        if (e.type == SDL_EVENT_GAMEPAD_REMOVED && id >= 0)
+            controls.disconnect(id);
         if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
-            int id = pads.slot(e.gbutton.which);
             if (id < 0 || e.gbutton.button >= pad_buttons)
                 return;
             if (!menu && entering_initials() && e.gbutton.down) {

@@ -159,6 +159,12 @@ int main(int argc, char** argv) {
     CHECK(SDL_SetJoystickVirtualButton(joystick, 0, true));
     pump_device_events();
     CHECK(w.controls.sample(w.session->config).dir == DIR_E);
+    // A keyboard key holding the same action must survive pad removal.
+    SDL_Event physical{};
+    physical.type = SDL_EVENT_KEY_DOWN;
+    physical.key.scancode = SDL_SCANCODE_RIGHT;
+    physical.key.down = true;
+    w.event(physical);
     SDL_CloseJoystick(joystick);
     CHECK(SDL_DetachVirtualJoystick(virtual_id));
     SDL_PumpEvents();
@@ -170,6 +176,10 @@ int main(int argc, char** argv) {
     }
     CHECK(removed_event);
     CHECK(w.pads.slot(virtual_id) < 0);
+    CHECK(w.controls.sample(w.session->config).dir == DIR_E);
+    physical.type = SDL_EVENT_KEY_UP;
+    physical.key.down = false;
+    w.event(physical);
     CHECK(w.controls.sample(w.session->config).dir == DIR_NONE);
     CHECK(w.frame_scale == def::FrameScale::fit);
     CHECK(w.hd);

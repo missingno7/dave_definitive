@@ -4,7 +4,7 @@ int play(const Options& opt) {
         throw std::runtime_error(SDL_GetError());
     client::SDLGuard guard;
     SDL_InitSubSystem(SDL_INIT_AUDIO);
-    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    def::sdl::init_gamepads();
     client::Window w(opt);
     def::sdl::run(
         w.display, w.life, w.stats, [&](const SDL_Event& e) { w.event(e); },
