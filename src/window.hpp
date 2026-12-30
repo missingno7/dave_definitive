@@ -374,12 +374,9 @@ struct Window {
         };
         hud(0, 16);
         hud(166, 200);
-        SDL_Rect clip{r.x, r.y + line(16), r.w, line(166) - line(16)};
-        if (!SDL_SetRenderClipRect(ren, &clip))
-            throw std::runtime_error(SDL_GetError());
-        sprites.draw(sample, r, {320, 200}, filter, hd, session->screen.palettes[session->screen.mode]);
-        if (!SDL_SetRenderClipRect(ren, nullptr))
-            throw std::runtime_error(SDL_GetError());
+        def::Box clip{r.x, r.y + line(16), r.w, line(166) - line(16)};
+        sprites.draw_clipped(sample, r, {320, 200}, clip, filter, hd,
+                             session->screen.palettes[session->screen.mode]);
     }
     bool done() const { return quit || session->out.quit_requested || session->steps >= opt.frames; }
     void frame(uint64_t delta) {
