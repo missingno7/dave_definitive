@@ -70,7 +70,8 @@ struct Window {
     def::QueueStats counts{};
     def::MenuCursor cursor{};
     def::Filter filter{};
-    std::array<def::Box, 8> rows{};
+    def::FrameScale frame_scale{def::FrameScale::fit};
+    std::array<def::Box, 9> rows{};
     std::vector<def::Color> rgba = std::vector<def::Color>(PRESENT_PIXELS);
     std::unique_ptr<Session> session;
     GameScene scene;
@@ -99,10 +100,12 @@ struct Window {
         auto hd_dir = opt.hd_dir.empty() ? def::sdl::directory(SDL_GetBasePath()) / "hd" : opt.hd_dir;
         if (persist) {
             spatial = def::read_text_file(prefs / "stereo", 1).text == "1";
-            auto flags = def::read_text_file(prefs / "presentation", 2).text;
-            if (flags.size() == 2) {
+            auto flags = def::read_text_file(prefs / "presentation", 3).text;
+            if (flags.size() >= 2 && flags.size() <= 3) {
                 interpolate = flags[0] == '1';
                 hd = flags[1] == '1';
+                if (flags.size() == 3 && flags[2] >= '0' && flags[2] <= '2')
+                    frame_scale = def::FrameScale(flags[2] - '0');
             }
         }
         constexpr const char* modes[] = {"cga", "ega", "vga"};
@@ -177,10 +180,10 @@ struct Window {
                 interpolate = !interpolate;
             else
                 hd = !hd;
-            if (persist &&
-                def::write_text_file_atomic(prefs / "presentation",
-                                            std::string(interpolate ? "1" : "0") + (hd ? "1" : "0"))
-                        .status != def::TextWriteStatus::Written)
+            if (persist && def::write_text_file_atomic(prefs / "presentation",
+                                                       std::string(interpolate ? "1" : "0") +
+                                                           (hd ? "1" : "0") + char('0' + int(frame_scale)))
+                                   .status != def::TextWriteStatus::Written)
                 SDL_Log("Cannot save presentation options");
             break;
         case 6:
@@ -190,6 +193,14 @@ struct Window {
                 SDL_Log("Cannot save stereo setting");
             break;
         case 7:
+            frame_scale = def::FrameScale((int(frame_scale) + 3 + by) % 3);
+            if (persist && def::write_text_file_atomic(prefs / "presentation",
+                                                       std::string(interpolate ? "1" : "0") +
+                                                           (hd ? "1" : "0") + char('0' + int(frame_scale)))
+                                   .status != def::TextWriteStatus::Written)
+                SDL_Log("Cannot save display scale");
+            break;
+        case 8:
             quit = true;
             break;
         }
@@ -314,11 +325,14 @@ struct Window {
     void options() {
         auto box = ui.safe();
         ui.fill(ui.output(), {0, 0, 0, 155});
-        int h = std::max(1, std::min(box.h / 12, box.w / 10)), w = 7 * h;
-        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 10 * h) / 2;
-        ui.fill({x, y, w, 10 * h}, {22, 28, 40, 248}, h / 4);
+        int h = std::max(1, std::min(box.h / 13, box.w / 10)), w = 7 * h;
+        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 11 * h) / 2;
+        ui.fill({x, y, w, 11 * h}, {22, 28, 40, 248}, h / 4);
+        const char* scale_name = frame_scale == def::FrameScale::fit       ? "Fit"
+                                 : frame_scale == def::FrameScale::integer ? "Integer"
+                                                                           : "Stretch";
         ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
-        std::array<std::string, 8> labels = {"Resume",
+        std::array<std::string, 9> labels = {"Resume",
                                              "Filter   " + std::string(def::scaler(filter).name),
                                              !audio.available() ? "Audio unavailable"
                                              : muted            ? "Output   Muted"
@@ -329,6 +343,7 @@ struct Window {
                                              : hd        ? "HD art   On"
                                                          : "HD art   Off",
                                              spatial ? "Stereo   On" : "Stereo   Off",
+                                             std::string("Display scale   ") + scale_name,
                                              "Quit"};
         for (int i = 0; i < int(rows.size()); ++i) {
             auto& row = rows[i];
@@ -337,7 +352,7 @@ struct Window {
                 ui.fill(row, {43, 91, 139}, h / 8);
             ui.text(row, labels[i], h / 2, {249, 251, 255});
         }
-        ui.text({x, y + 9 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
+        ui.text({x, y + 10 * h, w, h}, "F1  Help      F2  Game controls", h / 3, {173, 194, 214});
     }
 
     void render_level(def::Box r) {
@@ -400,7 +415,7 @@ struct Window {
             picture.upload(PRESENT_WIDTH, PRESENT_HEIGHT, rgba, def::scaler(filter));
             dirty = false;
         }
-        auto r = def::fit_frame(area, 320, 240, 1.0, true);
+        auto r = def::fit_frame(area, 320, 240, 1.0, frame_scale);
         SDL_FRect dst{float(r.x), float(r.y), float(r.w), float(r.h)};
         auto ren = display.renderer();
         if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren))

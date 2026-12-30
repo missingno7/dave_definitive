@@ -39,7 +39,14 @@ int main(int argc, char** argv) {
         CHECK(SDL_SaveBMP(marker.get(), (std::string("test-hd/") + mode + "/0.bmp").c_str()));
     for (auto mode : {"cga", "ega", "vga"})
         save_indexed_bmp(fs::path("test-hd") / mode / "0.idx.bmp", 4, 4);
+    CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::fit) ==
+          (def::Box{33, 0, 933, 700}));
+    CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::integer) ==
+          (def::Box{180, 110, 640, 480}));
+    CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::stretch) ==
+          (def::Box{0, 0, 1000, 700}));
     client::Window w(opt);
+    CHECK(w.frame_scale == def::FrameScale::fit);
     CHECK(w.hd);
     // Select the player's frame before the first scene draw caches its art.
     w.hd = false;
@@ -166,6 +173,11 @@ int main(int argc, char** argv) {
     tap(SDL_SCANCODE_DOWN);
     tap(SDL_SCANCODE_RETURN);
     CHECK(w.spatial && w.audio.channels() == 2);
+    tap(SDL_SCANCODE_DOWN);
+    tap(SDL_SCANCODE_RETURN);
+    CHECK(w.frame_scale == def::FrameScale::integer);
+    tap(SDL_SCANCODE_RETURN);
+    CHECK(w.frame_scale == def::FrameScale::stretch);
     w.choose(2);
     CHECK(!w.muted);
     w.frame(50000000);
