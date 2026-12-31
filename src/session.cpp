@@ -82,16 +82,19 @@ void Session::consume() {
     }
 }
 
-std::span<const int16_t> Session::step(frame_input input) {
-    const double seconds = period(); // F2 can switch video mode inside this step.
+std::span<const int16_t> Session::step(frame_input input, bool audible) {
+    const auto period_units = 1000 * (retrace_units / retrace_millihertz()); // F2 can change the video mode.
     advance(input);
     consume();
     produced = 0;
     if (!(out.retraces + out.idle_retraces) || !speaker)
         return {};
-    fraction += rate * seconds;
-    const auto frames = size_t(fraction);
-    fraction -= double(frames);
+    const auto from = audio_clock_.target();
+    const auto frames = size_t(audio_clock_.advance_units(period_units) - from);
+    if (!audible) {
+        sound_skip_frames(speaker.get(), frames);
+        return {};
+    }
     if (frames > pcm.size() ||
         sound_render_located(speaker.get(), pcm.data(), sources.data(), frames) != frames)
         throw std::runtime_error("Invalid PCM block size");

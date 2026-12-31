@@ -11,10 +11,13 @@
  * No host latency, electrical filtering, or instruction execution time is
  * modelled. Sampling above Nyquist aliases, as expected for this simple synth.
  */
+#define _Static_assert static_assert
 #include "sound.h"
+#undef _Static_assert
 
-#include <math.h>
-#include <stdlib.h>
+#include <cmath>
+#include <definitive/pulse.hpp>
+#include <new>
 
 #define PIT_HZ 1193182.0
 
@@ -39,7 +42,7 @@ struct sound_player {
 /* Test-only observation of native scheduling, never linked into the game.
  * Channels: 0 = PIT ch0 reload (0 means 65536), 2 = ch2 divisor, 61 = gate. */
 #ifdef DAVE_SOUND_TEST
-extern void sound_test_trace(double seconds, int channel, unsigned value);
+extern "C" void sound_test_trace(double seconds, int channel, unsigned value);
 #define TRACE(sp, channel, value) sound_test_trace((sp)->now / PIT_HZ, channel, value)
 #else
 #define TRACE(sp, channel, value) ((void)0)
@@ -50,7 +53,7 @@ static void program_timer(struct sound_player *sp, uint16_t divisor)
     /* Mode-3 control writes force OUT high. If the preceding cycle was in
      * its low half this is also an IRQ0 rising edge, delivered after the
      * request. Otherwise the first IRQ is one full reload period away. */
-    if (sp->irq_period && fmod(sp->now - sp->timer_start, sp->irq_period) >=
+    if (sp->irq_period && std::fmod(sp->now - sp->timer_start, sp->irq_period) >=
                           (sp->irq_period + 1u) / 2u)
         sp->pending_irq = 1;
     sp->irq_period = divisor ? divisor : 65536u;
@@ -119,7 +122,7 @@ struct sound_player *sound_create(const struct data_soundbank *bank, int sample_
     struct sound_player *sp;
     if (!bank || sample_rate <= 0 || bank->sound_count > DATA_SOUND_COUNT)
         return NULL;
-    sp = calloc(1u, sizeof(*sp));
+    sp = new (std::nothrow) sound_player{};
     if (!sp)
         return NULL;
     sp->bank = bank;
@@ -133,7 +136,7 @@ void sound_destroy(struct sound_player *sp)
 {
     /* ShutdownSound restores ch0 and disconnects the speaker. All state is
      * private, so freeing it also removes the native timer. */
-    free(sp);
+    delete sp;
 }
 
 static void play(struct sound_player *sp, int id, struct sound_source source)
@@ -225,10 +228,9 @@ size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_
         return 0u;
     for (i = 0u; i < frames; ++i) {
         int16_t sample = 0;
-        if (sp->speaker) {
-            double phase = fmod(sp->now - sp->tone_start, sp->tone_divisor);
-            sample = phase < (sp->tone_divisor + 1u) / 2u ? 8192 : -8192;
-        }
+        if (sp->speaker)
+            sample = 8192 * def::Pulse::level(sp->now - sp->tone_start,
+                                              sp->tone_divisor, (sp->tone_divisor + 1u) / 2u);
         pcm[i] = sample;
         if (sources) {
             static const struct sound_source none = {0, 0};
@@ -237,6 +239,12 @@ size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_
         advance_clocks(sp, PIT_HZ / sp->sample_rate);
     }
     return frames;
+}
+
+void sound_skip_frames(struct sound_player *sp, size_t frames)
+{
+    for (size_t i = 0; i < frames; ++i)
+        advance_clocks(sp, PIT_HZ / sp->sample_rate);
 }
 
 int sound_busy(const struct sound_player *sp)

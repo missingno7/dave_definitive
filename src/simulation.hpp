@@ -27,6 +27,7 @@ public:
 
     Simulation(const resources& resources, const data_soundbank& sounds, settings cfg,
                const std::uint8_t* scores = nullptr);
+    std::uint32_t retrace_millihertz() const { return config.video_mode == 3 ? 70086 : 59920; }
     double period() const;
     void advance(frame_input input);
 };

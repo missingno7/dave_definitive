@@ -8,6 +8,10 @@
 #include "output.h"
 #include "data.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct sound_player;
 
 struct sound_player *sound_create(const struct data_soundbank *bank, int sample_rate);
@@ -19,8 +23,13 @@ size_t sound_render(struct sound_player *sp, int16_t *pcm, size_t frames);
 /* One optional source per sample. A new request may leave the old tone
  * connected until the next driver tick. */
 size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_source *sources, size_t frames);
+void sound_skip_frames(struct sound_player *sp, size_t frames);
 void sound_advance(struct sound_player *sp, double seconds);
 int sound_busy(const struct sound_player *sp);
 void sound_set_enabled(struct sound_player *sp, int enabled);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

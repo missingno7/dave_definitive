@@ -12,7 +12,7 @@ Simulation::Simulation(const resources& resources, const data_soundbank& sounds,
     sound_apply(sound_.get(), &out);
 }
 
-double Simulation::period() const { return 1.0 / (config.video_mode == 3 ? 70.086 : 59.92); }
+double Simulation::period() const { return 1.0 / (retrace_millihertz() / 1000.0); }
 
 void Simulation::advance(frame_input input) {
     const double seconds = period();

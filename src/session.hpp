@@ -1,8 +1,10 @@
 #pragma once
 #include <array>
+#include <definitive/clock.hpp>
 #include <definitive/indexed.hpp>
 #include <filesystem>
 #include <memory>
+#include <numeric>
 #include <span>
 
 #include "present.h"
@@ -26,6 +28,10 @@ struct Assets {
 };
 
 class Session : private Assets, public Simulation {
+public:
+    static constexpr int rate = 48000;
+
+private:
     using Player = std::unique_ptr<sound_player, decltype(&sound_destroy)>;
     Player speaker;
     def::IndexedCatalog art_;
@@ -34,15 +40,15 @@ class Session : private Assets, public Simulation {
     std::array<sound_source, capacity> sources{};
     std::array<def::Stereo, capacity> output{};
     size_t produced{};
-    double fraction = 0;
+    static constexpr auto retrace_units = std::lcm(59920u, 70086u);
+    def::Clock audio_clock_{rate, 1, retrace_units};
     void consume();
 
 public:
-    static constexpr int rate = 48000;
     present screen{};
     const def::IndexedCatalog& art() const { return art_; }
     Session(const fs::path& data, settings cfg, const fs::path& scores, bool render_pcm);
-    std::span<const int16_t> step(frame_input input);
+    std::span<const int16_t> step(frame_input input, bool audible = true);
     std::span<const def::Stereo> stereo(bool spatial);
     void colors(std::span<def::Color> destination) const;
     void finish(const Options&) const;

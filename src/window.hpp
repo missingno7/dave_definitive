@@ -7,7 +7,6 @@
 #include "initials.hpp"
 #include "config.hpp"
 #include <ctime>
-#include <definitive/audio_queue.hpp>
 #include <definitive/menu.hpp>
 #include <definitive/sdl_audio_output.hpp>
 #include <definitive/sdl_bitmap.hpp>
@@ -18,6 +17,7 @@
 #include <definitive/sdl_pointer.hpp>
 #include <definitive/sdl_scene.hpp>
 #include <definitive/settings_file.hpp>
+#include <definitive/sound_settings.hpp>
 
 namespace client {
 struct SDLGuard {
@@ -60,14 +60,12 @@ struct Window {
     const bool persist;
     fs::path prefs;
     def::sdl::Display display{"Dave Definitive  |  F12 Options", 960, 720, 320, 240, true};
-    def::sdl::AudioOutput audio{{Session::rate, 2, true, 500}};
+    def::sdl::SoundOutput audio{{{Session::rate, 2, true, 500}, 1440, 800}};
     def::sdl::Lifecycle life{audio};
     def::sdl::Overlay ui{display.renderer()};
     def::sdl::Picture picture{display.renderer()};
     def::sdl::Gamepads<> pads;
     def::Diagnostics stats = def::Diagnostics::environment();
-    def::AudioQueue queue{Session::rate, 1440, 800};
-    def::QueueStats counts{};
     def::MenuCursor cursor{};
     def::Filter filter{}, hd_filter{def::Filter::Linear};
     def::FrameScale frame_scale{def::FrameScale::fit};
@@ -196,7 +194,7 @@ struct Window {
         }
         case 2:
             muted = !muted;
-            audio.update(false, muted, 0);
+            audio.pause(true);
             break;
         case 3:
             if (!display.fullscreen(display.window(), !fullscreen()))
@@ -340,22 +338,10 @@ struct Window {
         if (muted || pcm.empty())
             return;
         def::Measure timing(&stats, def::Phase::audio);
-        auto depth = audio.queued_frames();
         if (stats.enabled)
-            stats[def::Phase::queue].add(depth * 1000000000ULL / Session::rate);
-        bool silent = std::all_of(pcm.begin(), pcm.end(), [](auto n) { return n == def::Stereo{}; });
-        auto plan = queue.plan(depth, pcm.size(), silent, counts);
-        if (plan.clear)
-            audio.clear();
-        static constexpr std::array<def::Stereo, 1440> silence{};
-        if (plan.pad)
-            audio.queue(std::span(silence).first(plan.pad));
-        if (silent)
-            pcm = pcm.subspan(std::min(plan.drop, pcm.size()));
-        if (!pcm.empty())
-            audio.queue(pcm);
-        queue.commit(plan, plan.pad + pcm.size(), counts);
-        audio.update(true, false, 0);
+            stats[def::Phase::queue].add(audio.queued_frames() * 1000000000ULL / Session::rate);
+        if (audio.pause(false))
+            audio.push(pcm);
     }
 
     void advance() {
@@ -375,7 +361,7 @@ struct Window {
         input.dos_seconds = persist ? seconds_today() : 0;
         {
             def::Measure timing(&stats, def::Phase::simulation);
-            session->step(input);
+            session->step(input, !muted);
         }
         publish();
         pump(session->stereo(spatial));
@@ -404,17 +390,18 @@ struct Window {
                                  : frame_scale == def::FrameScale::integer ? "Integer"
                                                                            : "Stretch";
         ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
+        const def::SoundSettings audio_settings{{.mute = muted}, spatial};
+        const auto output_setting = def::sound_setting_row(def::SoundSetting::mute, audio_settings, audio.available());
+        const auto stereo_setting = def::sound_setting_row(def::SoundSetting::spatial, audio_settings);
         std::array<std::string, 10> labels = {"Resume",
                                              "Filter   " + std::string(def::scaler(active_filter()).name),
-                                             !audio.available() ? "Audio unavailable"
-                                             : muted            ? "Output   Muted"
-                                                                : "Output   On",
+                                             output_setting.label + "   " + output_setting.value,
                                              fullscreen() ? "Windowed" : "Fullscreen",
                                              interpolate ? "Interpolation   On" : "Interpolation   Off",
                                              !has_pack() ? "HD art   Not installed"
                                              : hd        ? "HD art   On"
                                                          : "HD art   Off",
-                                             spatial ? "Stereo   On" : "Stereo   Off",
+                                             "Stereo   " + stereo_setting.value,
                                              std::string("Display scale   ") + scale_name,
                                              "Quit",
                                              "Touch controls"};
