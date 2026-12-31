@@ -6,6 +6,7 @@
   "private_files": ["DSCORES.DAV", "dave.cfg"],
   "android": {
     "debug_only": true,
+    "immersive": true,
     "launcher": "ImportActivity",
     "target": "dave_definitive",
     "target_sdk": 36,

@@ -39,7 +39,7 @@ target_include_directories(dave_platform PUBLIC native/platform)
 target_link_libraries(dave_platform PUBLIC dave_game)
 include(cmake/Logic.cmake)
 
-add_library(session src/session.cpp src/present.cpp src/page.cpp src/scene.cpp src/pack.cpp)
+add_library(session STATIC src/session.cpp src/present.cpp src/page.cpp src/scene.cpp src/pack.cpp)
 target_include_directories(session PUBLIC src)
 target_link_libraries(session PUBLIC simulation dave_data def::engine)
 if(ANDROID)
