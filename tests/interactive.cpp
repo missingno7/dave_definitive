@@ -460,6 +460,28 @@ int main(int argc, char** argv) {
     w.touch.apply(touched);
     CHECK(touched.jump);
     w.touch.pointer({def::sdl::Phase::up, 45, jetpack.x + jetpack.w / 2, jetpack.y + jetpack.h / 2, true}, false);
+    {
+        // One tap beside the buttons starts a game from the title, like any key. A tap on Menu does not.
+        Options title = opt;
+        title.frames = 100000;
+        client::Window tablet(title);
+        const def::Box area{0, 0, 960, 600};
+        tablet.touch.project(area, area, area);
+        for (int i = 0; i < 2000 && tablet.session->state.mode != MODE_TITLE; ++i) tablet.advance();
+        CHECK(tablet.session->state.mode == MODE_TITLE);
+        const auto corner = tablet.touch.bounds(4);
+        const auto finger = [&](def::sdl::Phase phase, int x, int y) {
+            tablet.touch.pointer({phase, 47, x, y, true}, false);
+        };
+        finger(def::sdl::Phase::down, corner.x + corner.w / 2, corner.y + corner.h / 2);
+        finger(def::sdl::Phase::up, corner.x + corner.w / 2, corner.y + corner.h / 2);
+        CHECK(!tablet.touch.tapped());
+        finger(def::sdl::Phase::down, 480, 200);
+        finger(def::sdl::Phase::up, 480, 200);
+        for (int i = 0; i < 400 && tablet.session->state.mode != MODE_PLAY; ++i) tablet.advance();
+        CHECK(tablet.session->state.mode == MODE_PLAY);
+        CHECK(!tablet.touch.tapped());
+    }
     w.touch.begin_edit();
     w.touch.pointer({def::sdl::Phase::down, 46, 950, 50, true}, true);
     CHECK(w.touch.editing() && !w.touch.take_menu_request());

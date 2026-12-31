@@ -391,6 +391,14 @@ struct Window {
         if (!naming)
             touch.apply(input, session->touch_can_climb(), (session->state.dave.state & DAVE_JETPACK) != 0);
         if (session->state.seq.ending.pc && input.fire && !input.key) input.key = 0x3920;
+        // The title, the scores and the demos end with any key. A tap waits like one until it is read.
+        const bool any_key = !naming && session->state.mode != MODE_PLAY;
+        const bool tap = any_key && touch.tapped() && !input.key;
+        if (tap) {
+            input.key = 0x3920;
+            input.menu_key = input.key >> 8;
+        }
+        if (!any_key) touch.forget_tap();
         input.dos_seconds = persist ? seconds_today() : 0;
         {
             def::Measure timing(&stats, def::Phase::simulation);
@@ -400,6 +408,7 @@ struct Window {
         publish();
         pump(session->stereo(spatial));
         if (key != SDL_SCANCODE_UNKNOWN && session->out.key_taken) initials.consume();
+        if (tap && session->out.key_taken) touch.forget_tap();
         controls.consume(session->out);
         if (naming != entering_initials()) {
             initials.reset();

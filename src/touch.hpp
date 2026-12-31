@@ -58,6 +58,8 @@ public:
     void pointer(const def::sdl::Pointer& event, bool menu_open) {
         using def::sdl::Phase;
         seen_ |= event.finger;
+        tapped_ |= event.finger && event.phase == Phase::down && !menu_open && !layout_.editing() &&
+                   !bounds(menu).contains(event.x, event.y);
         if (layout_.editing()) {
             if (editor_.pointer(layout_, event)) {
                 customized_ = true;
@@ -90,6 +92,9 @@ public:
         }
     }
 
+    // A finger anywhere but on Menu, for the screens where the original waits for any key.
+    bool tapped() const { return tapped_; }
+    void forget_tap() { tapped_ = false; }
     bool take_menu_request() { return std::exchange(menu_requested_, false); }
     bool take_save_request() { return std::exchange(save_requested_, false); }
 
@@ -139,6 +144,7 @@ private:
     def::touch::Pad<count> pad_;
     def::sdl::TouchEditor editor_{stick};
     def::Box area_{}, safe_{}, picture_{};
+    bool tapped_{};
     bool seen_{}, customized_{}, menu_requested_{}, save_requested_{};
 };
 
