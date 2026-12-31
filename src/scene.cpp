@@ -279,7 +279,8 @@ void GameScene::publish(const Session& s) {
         if (e.active == 1)
             add(bursts + i, present_sprite_id(&p, SPRITE_EXPLOSION, e.frame), e.x + offset, e.y, -1,
                 s.out.spawned_explosions & (1u << i),
-                def::AnimationPhase{explosion_clip(p.mode), (explosion_life - e.life) / explosion_cycle_ticks});
+                def::AnimationPhase{explosion_clip(p.mode), (explosion_life - e.life) / explosion_cycle_ticks,
+                                    0, 0, def::Playback::Hold});
     }
     time_ = s.steps;
     motion_.publish({epoch_, {column_ * 16., 0}, std::move(objects)}, double(time_), 1, [&](const auto& obj) {

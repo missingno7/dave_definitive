@@ -13,6 +13,7 @@
 
 int main(int argc, char** argv) {
     Options opt;
+    fs::path test_pack_dir;
 #ifndef DAVE_SDL
     opt.headless = true;
 #endif
@@ -39,6 +40,8 @@ int main(int argc, char** argv) {
 #endif
             else if (arg == "--export-pack" && i + 1 < argc)
                 opt.export_pack_dir = fs::u8path(argv[++i]);
+            else if (arg == "--test-pack" && i + 1 < argc)
+                test_pack_dir = fs::u8path(argv[++i]);
             else if (arg == "--data-dir" && i + 1 < argc)
                 opt.data = fs::u8path(argv[++i]);
             else if (arg == "--dump-frame" && i + 1 < argc)
@@ -55,7 +58,7 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("Expected cga, ega or vga");
             } else {
                 std::puts("dave_definitive [--version] [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
-                          "[--dump-frame FILE] [--export-pack DIR]"
+                          "[--dump-frame FILE] [--export-pack DIR] [--test-pack DIR]"
 #ifdef DAVE_SDL
                           " [--touch] [--stereo] [--interpolate] [--pack DIR] [--check-pack DIR]"
 #endif
@@ -66,7 +69,7 @@ int main(int argc, char** argv) {
 #ifdef DAVE_SDL
         if (opt.data.empty())
             opt.data = def::sdl::base_path() / "gamedata";
-        if (!opt.export_pack_dir.empty() || !opt.check_pack_dir.empty())
+        if (!opt.export_pack_dir.empty() || !opt.check_pack_dir.empty() || !test_pack_dir.empty())
             opt.headless = true;
         if (!opt.headless)
             return play(opt);
@@ -80,8 +83,12 @@ int main(int argc, char** argv) {
         if (opt.video)
             cfg.video_mode = int16_t(opt.video);
         auto game = std::make_unique<Session>(opt.data, cfg, opt.data / "DSCORES.DAV", false);
-        if (!opt.export_pack_dir.empty() && !opt.check_pack_dir.empty())
+        if (unsigned(!opt.export_pack_dir.empty()) + !opt.check_pack_dir.empty() + !test_pack_dir.empty() > 1)
             throw std::runtime_error("Choose one pack command");
+        if (!test_pack_dir.empty()) {
+            def::export_test_packs(dave_pack(*game, true), test_pack_dir);
+            return 0;
+        }
         if (!opt.export_pack_dir.empty()) {
             const auto catalog = dave_pack(*game, true);
             def::export_pack(catalog, opt.export_pack_dir, dave_pack_previews(opt.data, catalog));
