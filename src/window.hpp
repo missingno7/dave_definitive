@@ -5,6 +5,7 @@
 #include "backdrops.hpp"
 #include "touch.hpp"
 #include "initials.hpp"
+#include "config.hpp"
 #include <ctime>
 #include <definitive/audio_queue.hpp>
 #include <definitive/menu.hpp>
@@ -17,10 +18,6 @@
 #include <definitive/sdl_pointer.hpp>
 #include <definitive/sdl_scene.hpp>
 #include <definitive/settings_file.hpp>
-
-extern "C" {
-#include "config.h"
-}
 
 namespace client {
 struct SDLGuard {
@@ -62,7 +59,6 @@ struct Window {
     const Options& opt;
     const bool persist;
     fs::path prefs;
-    std::u8string config_path;
     def::sdl::Display display{"Dave Definitive  |  F12 Options", 960, 720, 320, 240, true};
     def::sdl::AudioOutput audio{{Session::rate, 2, true, 500}};
     def::sdl::Lifecycle life{audio};
@@ -104,8 +100,7 @@ struct Window {
             prefs = def::sdl::preferences("Definitive", "Dave");
             if (prefs.empty())
                 throw std::runtime_error("Cannot locate user preferences");
-            config_path = (prefs / "dave.cfg").u8string();
-            config_load(reinterpret_cast<const char*>(config_path.c_str()), &cfg);
+            cfg = load_config(prefs / "dave.cfg");
             filter = def::parse_filter(def::read_text_file(prefs / "filter", 32).text)
                          .value_or(def::Filter::Nearest);
             if (def::parse_filter(def::read_text_file(prefs / "hd-filter", 32).text) == def::Filter::Nearest)
@@ -114,7 +109,7 @@ struct Window {
             settings_default(&cfg);
             cfg.control[1] = 0;
         }
-        auto hd_dir = opt.hd_dir.empty() ? def::sdl::directory(SDL_GetBasePath()) / "hd" : opt.hd_dir;
+        auto hd_dir = opt.hd_dir.empty() ? def::sdl::base_path() / "hd" : opt.hd_dir;
         if (persist) {
             spatial = def::read_text_file(prefs / "stereo", 1).text == "1";
             auto flags = def::read_text_file(prefs / "presentation", 3).text;
@@ -156,7 +151,7 @@ struct Window {
                     .status != def::TextWriteStatus::Written)
             throw std::runtime_error("Cannot save scores");
         if (session->out.settings_changed &&
-            !config_save(reinterpret_cast<const char*>(config_path.c_str()), &session->config))
+            !save_config(prefs / "dave.cfg", session->config))
             throw std::runtime_error("Cannot save controls");
     }
     void toggle() {
@@ -170,6 +165,13 @@ struct Window {
     bool fullscreen() const { return SDL_GetWindowFlags(display.window()) & SDL_WINDOW_FULLSCREEN; }
     bool has_pack() const { return !packs[session->screen.mode].empty(); }
     def::Filter active_filter() const { return hd && has_pack() ? hd_filter : filter; }
+    void save_presentation() const {
+        const char flags[]{interpolate ? '1' : '0', hd ? '1' : '0', char('0' + int(frame_scale))};
+        if (persist && def::write_text_file_atomic(prefs / "presentation", {flags, sizeof flags}).status !=
+                           def::TextWriteStatus::Written)
+            SDL_Log("Cannot save presentation options");
+    }
+
     void choose(int row, int by = 1) {
         switch (row) {
         case 0:
@@ -209,11 +211,7 @@ struct Window {
                 interpolate = !interpolate;
             else
                 hd = !hd;
-            if (persist && def::write_text_file_atomic(prefs / "presentation",
-                                                       std::string(interpolate ? "1" : "0") +
-                                                           (hd ? "1" : "0") + char('0' + int(frame_scale)))
-                                   .status != def::TextWriteStatus::Written)
-                SDL_Log("Cannot save presentation options");
+            save_presentation();
             break;
         case 6:
             spatial = !spatial;
@@ -223,11 +221,7 @@ struct Window {
             break;
         case 7:
             frame_scale = def::FrameScale((int(frame_scale) + 3 + by) % 3);
-            if (persist && def::write_text_file_atomic(prefs / "presentation",
-                                                       std::string(interpolate ? "1" : "0") +
-                                                           (hd ? "1" : "0") + char('0' + int(frame_scale)))
-                                   .status != def::TextWriteStatus::Written)
-                SDL_Log("Cannot save display scale");
+            save_presentation();
             break;
         case 8:
             quit = true;
@@ -383,7 +377,7 @@ struct Window {
             def::Measure timing(&stats, def::Phase::simulation);
             session->step(input);
         }
-        scene.publish(*session);
+        publish();
         pump(session->stereo(spatial));
         if (key != SDL_SCANCODE_UNKNOWN && session->out.key_taken) initials.consume();
         controls.consume(session->out);
@@ -393,6 +387,10 @@ struct Window {
             if (entering_initials() && touch.visible()) initials.reveal();
         }
         save();
+    }
+
+    void publish() {
+        scene.publish(*session);
         dirty |= session->out.n_draws > 0;
     }
 
@@ -575,6 +573,25 @@ struct Window {
         }
         draw(p.page.overlay, 0, 200);
     }
+    def::Box draw_picture(def::Box area) {
+        const bool enhanced = (interpolate && scene.ready()) || (hd && has_pack());
+        if (dirty && !enhanced) {
+            session->colors(rgba);
+            picture.upload(PRESENT_WIDTH, PRESENT_HEIGHT, rgba, def::scaler(filter));
+            dirty = false;
+        }
+        auto r = def::fit_frame(area, 320, 240, 1.0, frame_scale);
+        SDL_FRect dst{float(r.x), float(r.y), float(r.w), float(r.h)};
+        auto ren = display.renderer();
+        if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren))
+            throw std::runtime_error(SDL_GetError());
+        if (enhanced)
+            render_level(r);
+        else if (!SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
+            throw std::runtime_error(SDL_GetError());
+        return r;
+    }
+
     bool done() const { return quit || session->out.quit_requested || session->steps >= opt.frames; }
     void frame(uint64_t delta) {
         if (life.take_resume())
@@ -592,21 +609,7 @@ struct Window {
         auto area = ui.output();
         if (area.w <= 0 || area.h <= 0)
             return;
-        const bool enhanced = (interpolate && scene.ready()) || (hd && has_pack());
-        if (dirty && !enhanced) {
-            session->colors(rgba);
-            picture.upload(PRESENT_WIDTH, PRESENT_HEIGHT, rgba, def::scaler(filter));
-            dirty = false;
-        }
-        auto r = def::fit_frame(area, 320, 240, 1.0, frame_scale);
-        SDL_FRect dst{float(r.x), float(r.y), float(r.w), float(r.h)};
-        auto ren = display.renderer();
-        if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren))
-            throw std::runtime_error(SDL_GetError());
-        if (enhanced)
-            render_level(r);
-        else if (!SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
-            throw std::runtime_error(SDL_GetError());
+        draw_picture(area);
         if (menu)
             options();
         if (!menu && entering_initials()) {

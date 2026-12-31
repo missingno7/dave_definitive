@@ -21,10 +21,9 @@ Use **F12** to switch artwork and interpolation independently. Settings and scor
 
 ## Build from source
 
-Use CMake 3.20+, a C11/C++20 toolchain and the SDL3 and SDL3_ttf development packages (3.2+, SDL3 3.4+ for PNG). Clone the two projects side by side. If CMake cannot find SDL, set `SDL3_DIR` and `SDL3_ttf_DIR` to the directories containing their CMake configuration files.
+Use CMake 3.20+, a C11/C++20 toolchain and the SDL3 and SDL3_ttf development packages (3.2+, SDL3 3.4+ for PNG). CMake downloads and verifies the pinned Definitive Engine source archive. Set `DEF_ENGINE` to use a local checkout. If CMake cannot find SDL, set `SDL3_DIR` and `SDL3_ttf_DIR` to the directories containing their CMake configuration files.
 
 ```sh
-git clone https://github.com/missingno7/definitive_engine.git
 git clone https://github.com/missingno7/dave_definitive.git
 cd dave_definitive
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

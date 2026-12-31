@@ -57,6 +57,16 @@ int main(int argc, char** argv) {
             fs::remove_all(directory, ec);
         }
     } fixture{opt.hd_dir};
+    const auto legacy_config = fixture.directory / "dave.cfg";
+    constexpr std::string_view legacy =
+        "DAVE_CONFIG 1\r\nvideo 2\r\nsound 0\r\nkeys 1 2 3 4 5 6 7 8 9 10\r\n";
+    CHECK(def::write_text_file_atomic(legacy_config, legacy).status == def::TextWriteStatus::Written);
+    auto cfg = client::load_config(legacy_config);
+    CHECK(cfg.video_mode == 2 && cfg.sound_enabled == 0 && cfg.keys[0] == 1 && cfg.keys[9] == 10);
+    cfg.keys[9] = 127;
+    CHECK(client::save_config(legacy_config, cfg));
+    const auto reloaded = client::load_config(legacy_config);
+    CHECK(reloaded.video_mode == 2 && reloaded.sound_enabled == 0 && std::ranges::equal(reloaded.keys, cfg.keys));
     for (auto mode : {"cga", "ega", "vga"})
         fs::create_directories(opt.hd_dir / mode);
     def::sdl::SurfacePtr marker(SDL_CreateSurface(32, 32, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);

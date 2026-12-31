@@ -7,31 +7,55 @@
 
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(#expr); } while (0)
 
+#ifdef DAVE_PAGE_REFERENCE
+extern "C" int reference_init(const data_bundle*, unsigned);
+extern "C" const uint8_t* reference_frame(const frame_output*);
+#endif
+
 namespace {
-void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::path& pack_root = {}) {
+void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::path& pack_root = {},
+              bool verify_default = false) {
     const bool real_pack = !pack_root.empty();
     Options opts;
     opts.data = data;
-    opts.video = mode;
+    opts.video = verify_default && mode == 3 ? 0 : mode;
     opts.frames = 100000;
     client::Window w(opts);
-    w.hd = false;
-    w.interpolate = false;
+    CHECK(!w.hd && !w.interpolate && w.filter == def::Filter::Nearest &&
+          w.frame_scale == def::FrameScale::fit);
     auto& s = *w.session;
     auto& g = s.state;
     auto& p = s.screen;
+    CHECK(p.mode == unsigned(mode - 1));
+    auto assets = std::make_unique<Assets>(data);
+    const uint8_t* reference = nullptr;
+#ifdef DAVE_PAGE_REFERENCE
+    if (verify_default) {
+        CHECK(reference_init(&assets->data, p.mode));
+        reference = reference_frame(&s.out);
+        CHECK(reference);
+    }
+#endif
+    if (verify_default) {
+        CHECK(SDL_SetWindowSize(w.display.window(), 320, 240));
+        w.ui.update();
+        CHECK((w.ui.output() == def::Box{0, 0, 320, 240}));
+    }
 
     // Test art is generated in a new private directory, never in the
     // installed pack. Register every observed page binding before first use.
     const std::string mode_name = std::array{"cga", "ega", "vga"}[mode - 1];
     const auto pack = fs::current_path() / ("page-art-" + mode_name + "-" +
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    CHECK(fs::create_directory(pack));
-    w.packs.at(p.mode) = real_pack ? pack_root / mode_name : pack;
+    if (!verify_default) {
+        CHECK(fs::create_directory(pack));
+        w.packs.at(p.mode) = real_pack ? pack_root / mode_name : pack;
+    }
     struct Markers {
         fs::path directory;
         std::set<std::string> stems;
         ~Markers() {
+            if (directory.empty()) return;
             std::error_code ec;
             for (const auto& stem : stems)
                 fs::remove(directory / (stem + ".bmp"), ec);
@@ -39,7 +63,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
                 fs::remove(directory / dir, ec);
             fs::remove(directory, ec);
         }
-    } markers{pack, {}};
+    } markers{verify_default ? fs::path{} : pack, {}};
     auto prepare = [&](const def::SceneSample& layer) {
         for (const auto& obj : layer.objects) {
             if (!PageArt::owns(obj.asset)) continue;
@@ -58,35 +82,43 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     std::map<Entry, unsigned> usage;
     unsigned replacements = 0, xor_draws = 0;
     unsigned compared = 0;
+    std::vector<def::Color> pixels(320 * 240);
     auto check = [&](const char* label, bool hud_only = false) {
-        if (!real_pack) {
+        if (!real_pack && !verify_default) {
             prepare(p.page.hud);
             prepare(p.page.tiles);
             prepare(p.page.overlay);
         }
         std::vector<def::InspectedPart> parts;
-        w.render_level({0, 0, 320, 200}, &parts);
-        CHECK(!parts.empty());
-        SDL_Rect rect{0, 0, 320, 200};
+        SDL_Rect rect{0, 0, 320, verify_default ? 240 : 200};
+        if (verify_default) {
+            CHECK((w.draw_picture(w.ui.output()) == def::Box{0, 0, 320, 240}));
+        } else {
+            w.render_level({0, 0, 320, 200}, &parts);
+            CHECK(!parts.empty());
+        }
         def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), &rect), SDL_DestroySurface);
-        CHECK(frame);
-        std::vector<def::Color> pixels(frame->w * frame->h);
+        CHECK(frame && frame->w == rect.w && frame->h == rect.h);
         CHECK(SDL_ConvertPixels(frame->w, frame->h, frame->format, frame->pixels, frame->pitch,
                                 SDL_PIXELFORMAT_RGBA32, pixels.data(), frame->w * 4));
-        for (int y = 0; y < 200; ++y) {
-            if (hud_only && y >= 16 && y < 166) continue;
+        for (int output_y = 0; output_y < rect.h; ++output_y) {
+            const auto y = (2 * output_y + 1) * 200 / (2 * rect.h);
+            if (!verify_default && hud_only && y >= 16 && y < 166) continue;
             for (int x = 0; x < 320; ++x) {
-                auto index = p.pixels[y * 320 + x];
+                auto index = (reference ? reference : p.pixels)[y * 320 + x];
                 const auto expected = p.palettes[p.mode][index];
-                const auto actual = pixels[y * frame->w + x];
+                const auto actual = pixels[output_y * frame->w + x];
                 if (actual != expected) {
                     std::cerr << "mode " << mode << " " << label << " step " << s.steps << " at " << x << "," << y
                               << " index " << int(index) << " got " << int(actual.r) << "," << int(actual.g)
                               << "," << int(actual.b) << "\n";
-                    throw std::runtime_error("Page draw differs from indexed output");
+                    throw std::runtime_error(verify_default ? "Default renderer differs from the reference" :
+                                                             "Page draw differs from indexed output");
                 }
             }
         }
+        ++compared;
+        if (verify_default) return;
         // A second draw of the same publication must only change the art.
         std::vector<def::InspectedPart> hd;
         w.hd = true;
@@ -127,7 +159,6 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             CHECK(marker && SDL_ReadSurfacePixel(marker.get(), 0, 12, &c.r, &c.g, &c.b, &c.a));
             CHECK((c == def::Color{23, 57, 91, 255}));
         }
-        ++compared;
     };
 
     auto step = [&](int dir, int key = 0) {
@@ -136,7 +167,13 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         input.key = key;
         input.menu_key = key >> 8;
         s.step(input);
-        w.scene.publish(s);
+        w.publish();
+#ifdef DAVE_PAGE_REFERENCE
+        if (reference) {
+            reference = reference_frame(&s.out);
+            CHECK(reference);
+        }
+#endif
     };
     for (int i = 0; i < 32; ++i) {
         step(DIR_NONE);
@@ -190,12 +227,15 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     open(0x4300);
     check("pause");
     close(0x4300);
+    // The following tests deliberately seed native state and command batches.
+    // Their reference is the faithful indexed renderer in the same session.
+    reference = nullptr;
 
     // Exercise incremental HUD updates without inventing level routes.
     auto apply = [&] {
         unsigned failed{};
         CHECK(present_frame(&p, &s.out, &failed));
-        w.scene.publish(s);
+        w.publish();
         s.out = {};
     };
     s.out = {};
@@ -225,7 +265,6 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
 
     // Drive the original corridor and ending routines. Entering with the
     // door flag set tests presentation and cannot prove level reachability.
-    auto assets = std::make_unique<Assets>(data);
     auto& r = assets->data.game;
     world_io io{};
     io.player = [](void*, uint32_t) { frame_input in{}; in.dir = DIR_E; return in; };
@@ -385,7 +424,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             in.dir = tick % 85 < 22 ? DIR_NE : DIR_E;
             in.fire = (tick / 12) & 1;
             s.step(in);
-            w.scene.publish(s);
+            w.publish();
             moved |= g.dave.x != start;
             check("level play");
         }
@@ -397,6 +436,10 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             *manifest << mode_name << '/' << stem << '\t' << width << '\t' << height << '\t' << count << '\n';
         }
     }
+    if (verify_default) {
+        std::cout << mode_name << " matched " << compared << " default SDL pictures\n";
+        return;
+    }
     CHECK(replacements && xor_draws);
     std::cout << mode_name << " matched " << compared << " samples, " << replacements << " HD draws, "
               << xor_draws << " XOR composites, " << usage.size() << " observed image keys\n";
@@ -405,8 +448,9 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
 
 int main(int argc, char** argv) try {
     const bool verify = argc == 4 && std::string_view(argv[2]) == "--verify-hd";
-    if (argc != 2 && !verify && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
-        throw std::invalid_argument("page_test DATA [--manifest TSV | --verify-hd DIR]");
+    const bool verify_default = argc == 3 && std::string_view(argv[2]) == "--verify-default";
+    if (argc != 2 && !verify && !verify_default && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
+        throw std::invalid_argument("page_test DATA [--manifest TSV | --verify-hd DIR | --verify-default]");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) return 2;
     client::SDLGuard guard;
     if (verify) {
@@ -420,7 +464,7 @@ int main(int argc, char** argv) try {
         manifest.open(argv[3]);
         manifest << "stem\twidth\theight\tsubmissions\n";
     }
-    for (int i = 1; i <= 3; ++i) exercise(argv[1], i, argc == 4 ? &manifest : nullptr);
+    for (int i = 1; i <= 3; ++i) exercise(argv[1], i, argc == 4 ? &manifest : nullptr, {}, verify_default);
     if (argc == 4) manifest.close();
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
         }
 #ifdef DAVE_SDL
         if (opt.data.empty())
-            opt.data = def::sdl::directory(SDL_GetBasePath()) / "gamedata";
+            opt.data = def::sdl::base_path() / "gamedata";
         if (!opt.headless)
             return play(opt);
 #else
