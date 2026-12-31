@@ -12,11 +12,11 @@ public:
     static constexpr std::size_t count = static_cast<std::size_t>(Action::count);
     using Input = def::sdl::Actions<Action, count>;
 
-    TouchControls()
+    explicit TouchControls(bool visible = false)
         : input_(bindings, def::sdl::Directions<Action>{Action::left, Action::right, Action::up, Action::down}),
           layout_({0, 0, 1000, 600}, {{32, 340, 250, 220}, {640, 380, 100, 100},
                                      {760, 420, 120, 120}, {850, 300, 120, 100},
-                                     {830, 160, 120, 100}}) {}
+                                     {830, 160, 120, 100}}), seen_(visible) {}
 
     void load(const std::filesystem::path& path) {
         const auto stored = def::read_text_file(path, 4096);

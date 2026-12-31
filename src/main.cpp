@@ -28,6 +28,8 @@ int main(int argc, char** argv) {
 #ifdef DAVE_SDL
             else if (arg == "--stereo")
                 opt.stereo = true;
+            else if (arg == "--touch")
+                opt.touch = true;
             else if (arg == "--interpolate")
                 opt.interpolate = true;
             else if (arg == "--pack" && i + 1 < argc)
@@ -55,7 +57,7 @@ int main(int argc, char** argv) {
                 std::puts("dave_definitive [--version] [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
                           "[--dump-frame FILE] [--export-pack DIR]"
 #ifdef DAVE_SDL
-                          " [--stereo] [--interpolate] [--pack DIR] [--check-pack DIR]"
+                          " [--touch] [--stereo] [--interpolate] [--pack DIR] [--check-pack DIR]"
 #endif
                 );
                 return arg == "--help" ? 0 : 2;

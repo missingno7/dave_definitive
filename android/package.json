@@ -1,0 +1,48 @@
+{
+  "id": "org.missingno7.dave",
+  "name": "Dave Definitive",
+  "cmake_version": "project\\(\\s*dave_definitive\\s+VERSION\\s+(\\d+\\.\\d+\\.\\d+)",
+  "notices": ["LICENSE"],
+  "private_files": ["DSCORES.DAV", "dave.cfg"],
+  "android": {
+    "debug_only": true,
+    "launcher": "ImportActivity",
+    "target": "dave_definitive",
+    "target_sdk": 36,
+    "ndk": "28.2.13676358",
+    "abis": ["arm64-v8a", "armeabi-v7a"],
+    "libraries": ["SDL3_ttf"],
+    "arguments": ["--data-dir", "{files}/gamedata", "--touch"]
+  },
+  "import": {
+    "destination": "gamedata",
+    "message": "Choose a ZIP or folder containing your DAVE.EXE and EGADAVE.DAV.",
+    "auto_play": true,
+    "files": [
+      ["DAVE.EXE", [76586, "1ae779823df27f2c6ae03b2e7d2a8c154d4189a5074d444827783fb2f1f92a0a"]],
+      ["EGADAVE.DAV", [86332, "0eb13af0a62aa6a4c49eb2b18619dc73300ab6d433cbd78c7d845e8b3e088552"]]
+    ]
+  },
+  "desktop": {
+    "target": "dave_definitive",
+    "folder": "Dave Definitive",
+    "archive": "dave_definitive",
+    "sha256": true,
+    "exe": "dave_definitive.exe",
+    "ttf": true,
+    "runtime_licenses": [
+      "harfbuzz/COPYING",
+      "gcc-libs/COPYING.RUNTIME",
+      "gcc-libs/COPYING3",
+      "crt/COPYING.MinGW-w64-runtime.txt"
+    ],
+    "binaries": {"dave_definitive.exe": "dave_definitive.exe"},
+    "staged_files": {
+      "LICENSE": "LICENSE",
+      "README.txt": "packaging/README.txt",
+      "gamedata/README.txt": "packaging/gamedata/README.txt"
+    },
+    "authored_pack": {"game": "dave", "launcher": "art/Dave HD.cmd", "prefix": "hd"},
+    "smoke": ["--data-dir", "{data}", "--frames", "120"]
+  }
+}

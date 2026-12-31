@@ -2,7 +2,11 @@
 
 This optional VGA pack uses a 128 × 128 illustration for each 16 × 16 map cell. The game still owns the collision map, pose selection, pickup timing and score. The pack contains no DOS program, maps, music or game data.
 
-On Windows, start `Dave HD.cmd` in the installed game directory. The launcher selects VGA, HD art and interpolation. F12 can switch art and interpolation independently. HD art starts with linear sampling and has its own saved Linear or Nearest preference. The original filter setting is unchanged. The Windows preview includes the generated pack. Keep your own data under `gamedata`.
+On Windows, start `Dave HD.cmd` in a game directory packaged with Aqueduct.
+The launcher selects VGA, HD art and interpolation. F12 can switch art and
+interpolation independently. HD art starts with linear sampling and has its
+own saved Linear or Nearest preference. The original filter setting is
+unchanged. Keep your own data under `gamedata`.
 
 ## Build and verify
 
@@ -20,12 +24,14 @@ python tools/convert_aqueduct.py build/faithful-reference/pack.json art/out buil
 cmake -S . -B build "-DDAVE_HD_PACK=$((Resolve-Path build/aqueduct).Path)"
 cmake --build build -j 4
 ctest --test-dir build -j 3 --output-on-failure
-cmake --install build --prefix dist/Dave
 ```
 
 The Windows icon is checked in. Run `node art/icon.js` to rebuild it from the life portrait. See [LICENSE](../LICENSE) for the separate status of artwork and code.
 
-The converter reads names and dimensions from the private reference manifest. Its output copies PNGs from `art/out`. Keep the reference folder private. Distribute the `aqueduct` folder, or set `DAVE_HD_PACK` to that folder for installation. Use a fresh output folder when rebuilding.
+The converter reads names and dimensions from the private reference manifest.
+Its output uses PNGs from `art/out`. Keep the reference folder private. Pass
+`--hd-pack build/aqueduct` to the [engine packager](../android/README.md) to
+include Aqueduct in a ZIP. Use a fresh output folder when rebuilding.
 
 ## Artwork
 

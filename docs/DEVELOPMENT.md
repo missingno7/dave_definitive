@@ -70,10 +70,7 @@ The separate page test seeds doors, warp entrances and score states to exercise 
 
 ## Windows preview ZIP
 
-Use a Release build with MinGW-w64 x64, SDL3 3.4+, SDL3_ttf and the generated Aqueduct HD pack. Run the tests above, including `sdl_hd_pack`. With Python 3.10+ and CMake on PATH, set `$SDL` and `$TTF` to the SDK prefixes containing `share/licenses`. Use the same libraries and toolchain used for the build. The preview used SDL3 3.4.16 and SDL3_ttf 3.2.2.
-
-```powershell
-python tools/package_windows.py --build build --data ../dave_recon/assets --sdl $SDL --ttf $TTF --mingw C:/msys64/mingw64
-```
-
-The script installs into a temporary directory, collects the runtime files, notices and verified art, then tests the extracted ZIP with a restricted PATH and dummy SDL drivers. It checks the missing-data instructions and compares the classic indexed output with and without the HD scene after 2,400 retraces. The ZIP and SHA-256 file appear in `dist/`. Never archive an existing play directory. It can contain game files, scores or local overrides.
+Use the [shared packaging instructions](../android/README.md). Run the tests
+above, including `sdl_hd_pack` when you have an Aqueduct pack. Pass
+`--smoke-data` to start the extracted ZIP with dummy SDL drivers. The ZIP
+and its SHA-256 file go in `build-device/`.

@@ -17,7 +17,7 @@ struct Options {
     std::vector<fs::path> pack_dirs;
     uint64_t frames = UINT64_MAX;
     int video = 0;
-    bool headless = false, interpolate = false, stereo = false;
+    bool headless = false, interpolate = false, stereo = false, touch = false;
 };
 
 struct Assets {

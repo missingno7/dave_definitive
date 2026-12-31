@@ -98,7 +98,8 @@ struct Window {
     double presentation_seconds{};
     bool quit{}, menu{}, muted{}, dirty{true}, skip_delta{};
 
-    explicit Window(const Options& options) : opt(options), persist(opt.frames == UINT64_MAX) {
+    explicit Window(const Options& options)
+        : opt(options), persist(opt.frames == UINT64_MAX), touch(options.touch) {
         settings cfg{};
         if (persist) {
             prefs = def::sdl::preferences("Definitive", "Dave");
