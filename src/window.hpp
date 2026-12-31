@@ -18,6 +18,7 @@
 #include <definitive/sdl_pack.hpp>
 #include <definitive/sdl_pointer.hpp>
 #include <definitive/sdl_scene.hpp>
+#include <definitive/sdl_scene_pack.hpp>
 #include <definitive/settings_file.hpp>
 #include <definitive/sound_settings.hpp>
 
@@ -78,11 +79,11 @@ struct Window {
     XorArt xor_art;
     Backdrops backdrops;
     def::sdl::SceneRenderer sprites{display.renderer()};
+    def::sdl::ScenePack scene_pack{sprites};
     bool interpolate{}, hd{}, spatial{};
     std::vector<def::PackLayer> pack_layers;
     std::unique_ptr<def::PackCatalog> faithful_art;
     std::array<bool, DATA_MODE_COUNT> named_art{};
-    std::set<std::uint64_t> loaded_clips;
     Input controls;
     TouchControls touch;
     Initials initials;
@@ -152,6 +153,7 @@ struct Window {
                     named_art[mode] |= item.name.starts_with(prefixes[mode]);
             }
             session->pack_sounds(pack_layers);
+            scene_pack.use(faithful_art.get(), pack_layers);
             hd |= !opt.pack_dirs.empty();
         }
         save();
@@ -437,97 +439,23 @@ struct Window {
         ui.text({x, y + 11 * h, w, h}, "F2  Touch layout", h / 3, {173, 194, 214});
     }
 
-    void bind_art(const def::SceneSample& sample) {
-        for (const auto& obj : sample.objects) {
-            if (obj.animation && loaded_clips.insert(obj.animation->clip).second) {
-                if (const auto* clip = def::pack_replacement(pack_layers, obj.animation->clip))
-                    if (!sprites.replace_clip(clip->binding, clip->width, clip->height, clip->frames))
-                        throw std::runtime_error("Cannot bind pack animation " + clip->name);
-            }
-            if (sprites.contains(obj.asset))
-                continue;
-            const auto* base = faithful_art ? faithful_art->find(obj.asset) : nullptr;
-            const auto art = base ? def::Sprite{base->frames.front(), base->width, base->height,
-                                                 base->pivot_x, base->pivot_y}
-                                  : GameScene::sprite(*session, obj.asset);
-            sprites.bind(obj.asset, art);
-            if (const auto* replacement = def::pack_replacement(pack_layers, obj.asset)) {
-                if (!replacement->frames.empty() && !sprites.replace(obj.asset, replacement->frames.front()))
-                    throw std::runtime_error("Cannot bind pack image " + replacement->name);
-            }
-        }
-    }
-
-    void animate_pack(def::SceneSample& sample) const {
-        if (!hd || pack_layers.empty())
-            return;
-        const double seconds = presentation_seconds + elapsed;
-        for (auto& obj : sample.objects)
-            if (const auto* item = def::pack_replacement(pack_layers, obj.asset))
-                if (const auto phase = def::pack_animation(*item, seconds, obj.id.slot))
-                    obj.animation = *phase;
-    }
-
-    // Alternate art is selected after the indexed/XOR pass.
-    static constexpr unsigned variant_shift = 48;
-    static constexpr std::uint64_t variant_bit = std::uint64_t{1} << 54;
-    void variant_tiles(def::SceneSample& sample) {
-        if (pack_layers.empty())
-            return;
-        for (auto& obj : sample.objects) {
-            const auto* item = def::pack_replacement(pack_layers, obj.asset);
-            if (!item || item->tile_variants.empty())
-                continue;
-            const auto cell = scene.cell(obj.id.slot, session->screen.mode);
-            if (!cell)
-                continue;
-            const auto selected = def::pack_tile_variant(*item, cell->column, cell->row, cell->neighbors);
-            if (!selected)
-                continue;
-            const auto key = variant_bit | (std::uint64_t(*selected) << variant_shift) | obj.asset;
-            if (!sprites.contains(key)) {
-                const auto* base = faithful_art->find(obj.asset);
-                sprites.bind(key, {base->frames.front(), item->width, item->height, item->pivot_x, item->pivot_y});
-                if (!sprites.replace(key, item->tile_variants[*selected].image))
-                    throw std::runtime_error("Cannot bind tile variant " + item->name);
-            }
-            obj.asset = key;
-            obj.animation.reset();
-        }
-    }
-
-    def::SceneSample pack_glows(const def::SceneSample& scene_sample) {
-        def::SceneSample glows{scene_sample.epoch, scene_sample.camera};
-        for (const auto& obj : scene_sample.objects) {
-            const auto* item = def::pack_replacement(pack_layers, obj.asset);
-            if (!item || !item->glow)
-                continue;
-            const auto& glow = *item->glow;
-            const auto key = (std::uint64_t{1} << 53) | obj.asset;
-            const int side = glow.image->width();
-            if (!sprites.contains(key))
-                sprites.bind(key, {glow.image, side, side, side / 2, side / 2});
-            glows.objects.push_back({obj.id, key, {double(side), double(side)},
-                {obj.position.x - item->pivot_x + glow.x, obj.position.y - item->pivot_y + glow.y}});
-        }
-        return glows;
-    }
-
     void render_level(def::Box r, std::vector<def::InspectedPart>* inspection = nullptr) {
         const auto& p = session->screen;
         const auto& palette = p.palettes[p.mode];
         const auto line = [&](int y) { return int(std::round(y * r.h / 200.)); };
+        const auto native = [&](std::uint64_t key) { return GameScene::sprite(*session, key); };
+        const auto now = presentation_seconds + elapsed;
         auto draw = [&](const def::SceneSample& layer, int first, int end, bool bound = false) {
             if (layer.objects.empty())
                 return;
             std::optional<def::SceneSample> decorated;
             if (!bound && hd && !pack_layers.empty()) {
                 decorated = layer;
-                animate_pack(*decorated);
+                scene_pack.animate(*decorated, now);
             }
             const auto& picture = decorated ? *decorated : layer;
             if (!bound)
-                bind_art(picture);
+                scene_pack.bind(picture, native);
             const def::Box clip{r.x, r.y + line(first), r.w, line(end) - line(first)};
             sprites.draw_clipped(picture, r, {320, 200}, clip, active_filter(), hd, palette, inspection);
         };
@@ -550,17 +478,18 @@ struct Window {
             if (!interpolate && p.mode != DATA_MODE_VGA)
                 for (auto& obj : world.objects)
                     obj.position.x = 2 * std::floor(obj.position.x / 2);
-            animate_pack(world);
-            bind_art(world);
+            if (hd)
+                scene_pack.animate(world, now);
+            scene_pack.bind(world, native);
             const auto first = inspection ? inspection->size() : 0;
             auto resolved = xor_art.prepare(*session, scene, world, sprites, hd && has_pack_art(), interpolate);
             if (hd)
-                variant_tiles(resolved);
+                scene_pack.variants(resolved, [&](unsigned slot) { return scene.cell(slot, p.mode); });
             // The player can overlap the upper border on a warp jump.
             const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
             draw(resolved, top, 166, true);
             if (hd && !pack_layers.empty()) {
-                const auto glows = pack_glows(world);
+                const auto glows = scene_pack.glows(world);
                 if (!glows.objects.empty())
                     sprites.draw_clipped(glows, r, {320, 200}, {r.x, r.y + line(16), r.w, line(166) - line(16)},
                                          active_filter(), false, palette);
@@ -569,7 +498,7 @@ struct Window {
                 for (std::size_t i = first; i < inspection->size(); ++i) {
                     auto& part = (*inspection)[i];
                     const auto asset = world.objects[i - first].asset;
-                    if (part.object.asset & variant_bit) {
+                    if (scene_pack.is_variant(part.object.asset)) {
                         part.object = world.objects[i - first];
                         part.source = "tile variant";
                     } else if (part.object.asset != asset) {
