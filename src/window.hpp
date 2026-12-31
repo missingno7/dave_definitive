@@ -1,3 +1,4 @@
+#include <definitive/sdl_settings.hpp>
 #pragma once
 #include "input.hpp"
 #include "scene.hpp"
@@ -69,10 +70,9 @@ struct Window {
     def::sdl::Picture picture{display.renderer()};
     def::sdl::Gamepads<> pads;
     def::Diagnostics stats = def::Diagnostics::environment();
-    def::MenuCursor cursor{};
+    def::Menu options_menu;
     def::Filter filter{}, hd_filter{def::Filter::Linear};
     def::FrameScale frame_scale{def::FrameScale::fit};
-    std::array<def::Box, 10> rows{};
     std::vector<def::Color> rgba = std::vector<def::Color>(PRESENT_PIXELS);
     std::unique_ptr<Session> session;
     GameScene scene;
@@ -177,6 +177,12 @@ struct Window {
     }
     void toggle() {
         menu = !menu;
+        if (menu) {
+            options_menu.open();
+            layout_options();
+        } else {
+            options_menu.close();
+        }
         controls.clear();
         touch.clear();
         initials.reset();
@@ -281,13 +287,15 @@ struct Window {
                 touch.project(ui.output());
             }
         } else if (menu) {
-            if (k == SDL_SCANCODE_UP || k == SDL_SCANCODE_DOWN)
-                cursor.step(int(rows.size()), k == SDL_SCANCODE_UP ? -1 : 1);
-            else if (!e.repeat &&
-                     (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE))
-                choose(cursor.row);
-            else if (!e.repeat && cursor.row == 1 && (k == SDL_SCANCODE_LEFT || k == SDL_SCANCODE_RIGHT))
-                choose(1, k == SDL_SCANCODE_LEFT ? -1 : 1);
+            if (auto cmd = def::menu_key(int(k), e.repeat, false)) {
+                if ((*cmd == def::MenuCommand::Left || *cmd == def::MenuCommand::Right) && options_menu.row() != 1)
+                    return;
+                if (!e.repeat || *cmd == def::MenuCommand::Up || *cmd == def::MenuCommand::Down) {
+                    const auto result = options_menu.command(*cmd);
+                    if (result.kind == def::Menu::Kind::adjust || result.kind == def::Menu::Kind::activate)
+                        choose(options_menu.row(), result.direction);
+                }
+            }
         } else {
             controls.event(e, source);
         }
@@ -347,10 +355,9 @@ struct Window {
             const bool editor_consumed = touch.editing();
             touch.pointer(*p, menu);
             if (menu && !editor_consumed && !touch.editing() && p->phase == def::sdl::Phase::down) {
-                if (auto i = def::first_hit(rows.size(), p->x, p->y, [&](size_t j) { return rows[j]; })) {
-                    cursor.select(int(*i), int(rows.size()));
-                    choose(cursor.row);
-                }
+                const auto result = options_menu.tap(p->x, p->y);
+                if (result.kind == def::Menu::Kind::adjust || result.kind == def::Menu::Kind::activate)
+                    choose(options_menu.row());
             }
             if (touch.take_menu_request())
                 toggle();
@@ -406,39 +413,34 @@ struct Window {
         dirty |= session->out.n_draws > 0;
     }
 
-    void options() {
-        auto box = ui.safe();
-        ui.fill(ui.output(), {0, 0, 0, 155});
-        int h = std::max(1, std::min(box.h / 14, box.w / 10)), w = 7 * h;
-        int x = box.x + (box.w - w) / 2, y = box.y + (box.h - 12 * h) / 2;
-        ui.fill({x, y, w, 11 * h}, {22, 28, 40, 248}, h / 4);
-        const char* scale_name = frame_scale == def::FrameScale::fit       ? "Fit"
-                                 : frame_scale == def::FrameScale::integer ? "Integer"
-                                                                           : "Stretch";
-        ui.text({x, y, w, h}, "Options", h * 3 / 5, {250, 213, 94});
+    void layout_options() {
+        using enum def::MenuRowKind;
+        const char* scale_name = frame_scale == def::FrameScale::fit ? "Fit"
+            : frame_scale == def::FrameScale::integer ? "Integer" : "Stretch";
         const def::SoundSettings audio_settings{{.mute = muted}, spatial};
         const auto output_setting = def::sound_setting_row(def::SoundSetting::mute, audio_settings, audio.available());
         const auto stereo_setting = def::sound_setting_row(def::SoundSetting::spatial, audio_settings);
-        std::array<std::string, 10> labels = {"Resume",
-                                             "Filter   " + std::string(def::scaler(active_filter()).name),
-                                             output_setting.label + "   " + output_setting.value,
-                                             fullscreen() ? "Windowed" : "Fullscreen",
-                                             interpolate ? "Interpolation   On" : "Interpolation   Off",
-                                             !has_pack() ? "HD art   Not installed"
-                                             : hd        ? "HD art   On"
-                                                         : "HD art   Off",
-                                             "Stereo   " + stereo_setting.value,
-                                             std::string("Display scale   ") + scale_name,
-                                             "Quit",
-                                             "Touch controls"};
-        for (int i = 0; i < int(rows.size()); ++i) {
-            auto& row = rows[i];
-            row = {x + h / 3, y + (i + 1) * h, w - 2 * (h / 3), h};
-            if (i == cursor.row)
-                ui.fill(row, {43, 91, 139}, h / 8);
-            ui.text(row, labels[i], h / 2, {249, 251, 255});
-        }
-        ui.text({x, y + 11 * h, w, h}, "F2  Touch layout", h / 3, {173, 194, 214});
+        options_menu.pages({{"", {
+            {action, "Resume"},
+            {value, "Filter", std::string(def::scaler(active_filter()).name)},
+            {value, output_setting.label, output_setting.value},
+            {action, fullscreen() ? "Windowed" : "Fullscreen"},
+            {value, "Interpolation", interpolate ? "On" : "Off"},
+            {value, "HD art", !has_pack() ? "Not installed" : hd ? "On" : "Off"},
+            {value, "Stereo", stereo_setting.value},
+            {value, "Display scale", scale_name},
+            {action, "Quit"},
+            {action, "Touch controls"},
+        }}});
+        const bool finger = touch.visible();
+        options_menu.layout(ui.safe(), {.footer_rows = 1, .list = true, .outside_closes = false,
+                                        .autosize = true, .row_gap = finger ? 4 : 2,
+                                        .pixels_per_mm = finger ? ui.pixels_per_mm() : 0, .touch = finger});
+    }
+
+    void options() {
+        layout_options();
+        def::sdl::paint_menu(ui, options_menu, "Options", {"F2  Touch layout"});
     }
 
     void render_level(def::Box r, std::vector<def::InspectedPart>* inspection = nullptr) {
