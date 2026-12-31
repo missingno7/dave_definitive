@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include <cstring>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -65,7 +66,7 @@ void check_scene(client::Window& window, std::uint64_t& replacements) {
         window.elapsed = s.period() * 0.5;
         std::vector<def::InspectedPart> parts;
         window.render_level({0, 0, 320, 200}, &parts);
-        for (const auto& part : parts) {
+        if (!def::PackUsage::active()) for (const auto& part : parts) {
             const auto& obj = part.object;
             const auto count = obj.animation && obj.animation->clip == GameScene::explosion_clip(s.screen.mode)
                                    ? 12 : 4;
@@ -92,6 +93,12 @@ int main(int argc, char** argv) try {
     Options opt;
     opt.data = argv[1];
     if (argc == 5) opt.pack_dirs.emplace_back(argv[4]);
+    const auto* report = std::getenv("DEF_PACK_USAGE");
+    std::optional<def::PackUsage> usage;
+    if (report) {
+        usage.emplace();
+        if (const auto* probe = std::getenv("DEF_PACK_PROBE")) opt.pack_dirs = {probe};
+    }
     opt.frames = UINT32_MAX;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) throw std::runtime_error(SDL_GetError());
     client::SDLGuard guard;
@@ -134,7 +141,7 @@ int main(int argc, char** argv) try {
             Trace trace{session->screen, log, pixels, retrace};
             session->observer = observe;
             session->observer_context = &trace;
-            session->step(input);
+            session->step(input, true, usage && !opt.pack_dirs.empty());
             session->observer = nullptr;
             session->observer_context = nullptr;
             keyboard.consume(session->out);
@@ -168,6 +175,7 @@ int main(int argc, char** argv) try {
         if (!replacements) throw std::runtime_error("No HD draws");
         std::cout << "Checked " << replacements << " HD submissions during playback\n";
     }
+    if (usage) usage->report(report, dave_pack(*session, true));
     return log && pixels ? 0 : 1;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
