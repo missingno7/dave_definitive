@@ -5,7 +5,7 @@ An unofficial native port of **Dangerous Dave** for DOS, built on [Definitive En
 ## Play on Windows
 
 1. Extract the entire Windows x64 ZIP.
-2. Copy `DAVE.EXE` and `EGADAVE.DAV` from your own DOS game into the extracted `gamedata` folder. Both are required. The port reads the executable as data and never runs it.
+2. Copy `DAVE.EXE` and `EGADAVE.DAV` from your own DOS game into the extracted `gamedata` folder. Both are required. The reader accepts the packed and unpacked editions with the same DOS load image.
 3. Launch **`dave_definitive.exe`** for normal play or **`Dave HD.cmd`** for VGA with HD artwork and interpolation.
 4. Press **Space** on the title screen, then move to begin.
 
