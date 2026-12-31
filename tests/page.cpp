@@ -444,30 +444,59 @@ void tablet_pictures(const fs::path& data, const fs::path& output) {
     }
     CHECK(session.state.mode == MODE_PLAY);
     fs::create_directories(output);
-    for (const auto& [width, height] : {std::pair{1920, 1200}, std::pair{2400, 1080}}) {
+    for (const auto& [width, height] : {std::pair{1920, 1200}, std::pair{2400, 1080}, std::pair{1280, 720}}) {
         CHECK(SDL_SetWindowSize(w.display.window(), width, height));
         w.ui.update();
         const auto area = w.ui.output();
         CHECK((area == def::Box{0, 0, width, height}));
         const auto picture = w.draw_picture(area);
         w.touch.project(area, w.ui.safe(), picture);
-        for (std::size_t control = 0; control < 5; ++control) {
+        for (std::size_t control = 1; control < 5; ++control) {
             const auto box = w.touch.bounds(control);
             CHECK(box.w >= height / 12 && box.h >= height / 12);
             CHECK(box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height);
             CHECK(box.x + box.w <= picture.x || box.x >= picture.x + picture.w);
         }
-        const auto up = w.touch.bounds(1);
-        w.touch.pointer({def::sdl::Phase::down, 1, up.x + up.w / 2, up.y + up.h / 2, true}, false);
+        const auto capture = [&](std::string_view pose, bool flying) {
+            w.draw_picture(area);
+            w.touch.draw(w.ui, flying);
+            def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+            CHECK(frame && frame->w == width && frame->h == height);
+            const auto filename = output / ("dave-" + std::to_string(width) + "x" + std::to_string(height) + "-" +
+                                            std::string(pose) + ".png");
+            CHECK(SDL_SavePNG(frame.get(), reinterpret_cast<const char*>(filename.u8string().c_str())));
+        };
+        capture("rest", false);
+        const auto jump = w.touch.bounds(1);
+        const int x = width / 4, y = 2 * height / 3, drag = height / 6;
+        CHECK(picture.contains(x, y));
+        w.touch.pointer({def::sdl::Phase::down, 1, x, y, true}, false);
+        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y, true}, false);
         frame_input input{};
+        input.dir = DIR_NONE;
         w.touch.apply(input);
+        CHECK(input.dir == DIR_E);
+        capture("right", false);
+        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y - drag, true}, false);
+        w.touch.apply(input);
+        CHECK(input.dir == DIR_E);
+        w.touch.apply(input, true);
         CHECK(input.dir == DIR_N);
-        w.touch.pointer({def::sdl::Phase::up, 1, up.x + up.w / 2, up.y + up.h / 2, true}, false);
-        w.touch.draw(w.ui);
-        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
-        CHECK(frame && frame->w == width && frame->h == height);
-        const auto filename = output / ("dave-" + std::to_string(width) + "x" + std::to_string(height) + ".png");
-        CHECK(SDL_SavePNG(frame.get(), reinterpret_cast<const char*>(filename.u8string().c_str())));
+        w.touch.apply(input, false, true);
+        CHECK(input.dir == DIR_NE);
+        capture("up-right", true);
+        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y, true}, false);
+        const int jx = jump.x + jump.w / 2, jy = jump.y + jump.h / 2;
+        w.touch.pointer({def::sdl::Phase::down, 2, jx, jy, true}, false);
+        w.touch.pointer({def::sdl::Phase::up, 2, jx, jy, true}, false);
+        w.touch.apply(input);
+        CHECK(input.dir == DIR_NE && !input.jump); // Original Up jumps. The jump field toggles the jetpack.
+        w.touch.apply(input);
+        CHECK(input.dir == DIR_E);
+        w.touch.pointer({def::sdl::Phase::cancel, 1, x, y, true}, false);
+        input.dir = DIR_NONE;
+        w.touch.apply(input);
+        CHECK(input.dir == DIR_NONE);
     }
 }
 } // namespace

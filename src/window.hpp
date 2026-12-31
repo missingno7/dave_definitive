@@ -388,7 +388,8 @@ struct Window {
             keyboard_event(&keys, &press);
             keyboard_sample(&keys, &session->config, &input);
         }
-        if (!naming) touch.apply(input);
+        if (!naming)
+            touch.apply(input, session->touch_can_climb(), (session->state.dave.state & DAVE_JETPACK) != 0);
         if (session->state.seq.ending.pc && input.fire && !input.key) input.key = 0x3920;
         input.dos_seconds = persist ? seconds_today() : 0;
         {
@@ -578,7 +579,7 @@ struct Window {
             if (initials.visible()) initials.draw(ui, initials_box());
         } else if (touch.visible() && (!menu || touch.editing())) {
             touch.project(area, ui.safe(), picture_area);
-            touch.draw(ui);
+            touch.draw(ui, (session->state.dave.state & DAVE_JETPACK) != 0);
         }
         if (stats.overlay)
             ui.debug(stats);
