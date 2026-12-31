@@ -6,6 +6,7 @@
 #ifdef DAVE_SDL
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <definitive/sdl_data_folder.hpp>
 #include <definitive/sdl_pack.hpp>
 #include <definitive/sdl_paths.hpp>
 #include <iostream>
@@ -67,12 +68,26 @@ int main(int argc, char** argv) {
             }
         }
 #ifdef DAVE_SDL
+        const bool default_data = opt.data.empty();
         if (opt.data.empty())
             opt.data = def::sdl::base_path() / "gamedata";
         if (!opt.export_pack_dir.empty() || !opt.check_pack_dir.empty() || !test_pack_dir.empty())
             opt.headless = true;
-        if (!opt.headless)
-            return play(opt);
+        if (!opt.headless) {
+            try {
+                return play(opt);
+            } catch (const std::exception& error) {
+                if (!default_data || opt.frames != UINT64_MAX ||
+                    (fs::is_regular_file(opt.data / "DAVE.EXE") && fs::is_regular_file(opt.data / "EGADAVE.DAV"))) throw;
+                opt.data = def::sdl::recover_data_folder("Dave Definitive", error.what(),
+                    def::sdl::preferences("Definitive", "Dave"), [](const auto& folder) {
+                        const Assets checked(folder);
+                        return folder;
+                    });
+                if (opt.data.empty()) throw;
+                return play(opt);
+            }
+        }
 #else
         if (opt.data.empty())
             opt.data = "gamedata";
