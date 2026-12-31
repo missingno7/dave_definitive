@@ -5,7 +5,7 @@
 #include "xor_art.hpp"
 #include "backdrops.hpp"
 #include "touch.hpp"
-#include "initials.hpp"
+#include <definitive/sdl_name_input.hpp>
 #include "config.hpp"
 #include "pack.hpp"
 #include <ctime>
@@ -83,13 +83,10 @@ struct Window {
     std::array<bool, DATA_MODE_COUNT> named_art{};
     Input controls;
     TouchControls touch;
-    Initials initials;
+    const std::string initials_font = def::sdl::ascii_range(32, 90);
+    def::sdl::NameInput initials;
 
     bool entering_initials() const { return session->state.seq.high_score.pc == 2; }
-    def::Box initials_box() {
-        return initials.box(ui.safe(), def::fit_frame(ui.output(), 320, 240, 1.0, frame_scale),
-                            session->state.seq.high_score.i);
-    }
     static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
     double elapsed{};
     double presentation_seconds{};
@@ -176,7 +173,7 @@ struct Window {
         }
         controls.clear();
         touch.clear();
-        initials.reset();
+        initials.suspend(menu);
         skip_delta = true;
         audio.pause(true);
     }
@@ -302,8 +299,12 @@ struct Window {
         case AppEvent::suspended:
             controls.clear();
             touch.clear();
-            initials.reset();
+            initials.suspend(true);
             return;
+        case AppEvent::focus_gained:
+        case AppEvent::resumed:
+            initials.suspend(menu);
+            break;
         case AppEvent::reset:
             sprites.invalidate();
             backdrops.invalidate();
@@ -314,18 +315,24 @@ struct Window {
         default:
             break;
         }
-        if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)
-            key(e.key, int(e.key.scancode));
         const int id = pads.route(e);
         if (e.type == SDL_EVENT_GAMEPAD_REMOVED && id >= 0)
             controls.disconnect(id);
+        const auto pointer = def::sdl::pointer(display.renderer(), e);
+        const bool keyboard = e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP;
+        if (initials.active() && !menu &&
+            !(keyboard && (e.key.scancode == SDL_SCANCODE_F11 || e.key.scancode == SDL_SCANCODE_F12 ||
+               ((e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER) &&
+                (e.key.mod & SDL_KMOD_ALT))))) {
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_LEFT)
+                initials.action(def::sdl::NameEdit::erase);
+            else initials.event(e, pointer);
+            return;
+        }
+        if (keyboard) key(e.key, int(e.key.scancode));
         if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
             if (id < 0 || e.gbutton.button >= pad_buttons)
                 return;
-            if (!menu && entering_initials() && e.gbutton.down) {
-                initials.pad(e.gbutton.button);
-                return;
-            }
             SDL_KeyboardEvent mapped{};
             mapped.scancode = button(e.gbutton.button);
             if (menu && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH)
@@ -335,12 +342,7 @@ struct Window {
             mapped.down = e.gbutton.down;
             key(mapped, SDL_SCANCODE_COUNT + id * pad_buttons + e.gbutton.button);
         }
-        if (auto p = def::sdl::pointer(display.renderer(), e)) {
-            if (!menu && entering_initials()) {
-                if (p->phase == def::sdl::Phase::down)
-                    initials.pointer(initials_box(), p->x, p->y);
-                return;
-            }
+        if (auto p = pointer) {
             const auto area = ui.output();
             touch.project(area, ui.safe(), def::fit_frame(area, 320, 240, 1.0, frame_scale));
             const bool editor_consumed = touch.editing();
@@ -370,14 +372,15 @@ struct Window {
     void advance() {
         auto input = controls.sample(session->config);
         const bool naming = entering_initials();
-        const auto key = naming && !input.key ? initials.next() : SDL_SCANCODE_UNKNOWN;
-        if (key != SDL_SCANCODE_UNKNOWN) {
-            keyboard keys{};
-            SDL_KeyboardEvent press{};
-            press.down = true;
-            press.scancode = key;
-            keyboard_event(&keys, &press);
-            keyboard_sample(&keys, &session->config, &input);
+        const auto* edit = naming && !input.key ? initials.next() : nullptr;
+        if (edit) {
+            using Edit = def::sdl::NameEdit;
+            if (edit->kind == Edit::cancel) initials.consume();
+            else {
+                input.key = edit->kind == Edit::insert ? std::uint8_t(edit->value) :
+                            edit->kind == Edit::erase ? 0x0e08 : 0x1c0d;
+                input.menu_key = input.key >> 8;
+            }
         }
         if (!naming)
             touch.apply(input, session->touch_can_climb(), (session->state.dave.state & DAVE_JETPACK) != 0);
@@ -398,13 +401,15 @@ struct Window {
         }
         publish();
         pump(session->stereo(spatial));
-        if (key != SDL_SCANCODE_UNKNOWN && session->out.key_taken) initials.consume();
+        if (edit && input.key && session->out.key_taken) initials.consume();
         if (tap && session->out.key_taken) touch.forget_tap();
         controls.consume(session->out);
         if (naming != entering_initials()) {
-            initials.reset();
             touch.clear();
-            if (entering_initials() && touch.visible()) initials.reveal();
+            if (entering_initials())
+                initials.open(display.window(), {3, initials_font, true}, {},
+                              touch.visible() || SDL_HasScreenKeyboardSupport());
+            else initials.close();
         }
         save();
     }
@@ -572,11 +577,21 @@ struct Window {
         auto area = ui.output();
         if (area.w <= 0 || area.h <= 0)
             return;
-        const auto picture_area = draw_picture(area);
+        const bool naming = !menu && initials.active();
+        const auto safe = ui.safe();
+        const auto available = initials.layout(safe, area.h, ui.pixels_per_mm());
+        const auto picture_area = draw_picture(naming && available != safe ? available : area);
         if (menu)
             options();
         if (!menu && entering_initials()) {
-            if (initials.visible()) initials.draw(ui, initials_box());
+            const int row = session->state.seq.high_score.i;
+            initials.field(display.renderer(), {picture_area.x + 136 * picture_area.w / 320,
+                picture_area.y + (9 + 2 * row) * 8 * picture_area.h / 200,
+                56 * picture_area.w / 320, 24 * picture_area.h / 200});
+            initials.draw([&](auto box, auto label, bool selected) {
+                ui.fill(box, selected ? def::Color{43, 91, 139} : def::Color{22, 28, 40});
+                ui.text(box, label, std::max(1, std::min(box.h / 2, box.w / 3)), {249, 251, 255});
+            });
         } else if (touch.visible() && (!menu || touch.editing())) {
             touch.project(area, ui.safe(), picture_area);
             touch.draw(ui, (session->state.dave.state & DAVE_JETPACK) != 0);
