@@ -23,6 +23,7 @@ struct PageArt {
     void masked(const present&, int id, int mask, int x, int y);
 
     static bool owns(std::uint64_t asset) { return asset >> 56; }
+    static std::uint64_t key(Kind kind, unsigned mode, unsigned id = 0);
     static def::Sprite sprite(const present&, std::uint64_t asset);
     static std::string stem(std::uint64_t asset);
     static bool transparent(std::uint64_t asset);

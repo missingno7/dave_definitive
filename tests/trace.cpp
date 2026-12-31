@@ -59,7 +59,7 @@ void check_scene(client::Window& window, std::uint64_t& replacements) {
             throw std::runtime_error("Scene differs from classic presentation");
         }
     }
-    if (!window.opt.hd_dir.empty()) {
+    if (!window.opt.pack_dirs.empty()) {
         window.hd = true;
         window.interpolate = true;
         window.elapsed = s.period() * 0.5;
@@ -67,9 +67,11 @@ void check_scene(client::Window& window, std::uint64_t& replacements) {
         window.render_level({0, 0, 320, 200}, &parts);
         for (const auto& part : parts) {
             const auto& obj = part.object;
-            if ((part.source != "image" && part.source != "joined tile" && part.source != "clip") ||
+            const auto count = obj.animation && obj.animation->clip == GameScene::explosion_clip(s.screen.mode)
+                                   ? 12 : 4;
+            if ((part.source != "image" && part.source != "tile variant" && part.source != "clip") ||
                 part.tex_width != 8 * obj.size.width || part.tex_height != 8 * obj.size.height ||
-                (obj.animation && (part.source != "clip" || part.frames != 12))) {
+                (obj.animation && (part.source != "clip" || part.frames != count))) {
                 const auto stem = PageArt::owns(obj.asset) ? PageArt::stem(obj.asset)
                                                            : std::to_string(std::uint16_t(obj.asset));
                 std::cerr << "Missing HD asset " << stem << " at " << s.steps << ": " << part.source
@@ -89,7 +91,7 @@ int main(int argc, char** argv) try {
     std::ofstream log(argv[2]), pixels(argv[3], std::ios::binary);
     Options opt;
     opt.data = argv[1];
-    if (argc == 5) opt.hd_dir = argv[4];
+    if (argc == 5) opt.pack_dirs.emplace_back(argv[4]);
     opt.frames = UINT32_MAX;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) throw std::runtime_error(SDL_GetError());
     client::SDLGuard guard;

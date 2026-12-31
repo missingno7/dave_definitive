@@ -1,11 +1,14 @@
 #include "session.hpp"
+#include "pack.hpp"
 #include <charconv>
 #include <cstdio>
 #include <stdexcept>
 #ifdef DAVE_SDL
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <definitive/sdl_pack.hpp>
 #include <definitive/sdl_paths.hpp>
+#include <iostream>
 #endif
 
 int main(int argc, char** argv) {
@@ -27,9 +30,13 @@ int main(int argc, char** argv) {
                 opt.stereo = true;
             else if (arg == "--interpolate")
                 opt.interpolate = true;
-            else if (arg == "--hd-dir" && i + 1 < argc)
-                opt.hd_dir = fs::u8path(argv[++i]);
+            else if (arg == "--pack" && i + 1 < argc)
+                opt.pack_dirs.push_back(fs::u8path(argv[++i]));
+            else if (arg == "--check-pack" && i + 1 < argc)
+                opt.check_pack_dir = fs::u8path(argv[++i]);
 #endif
+            else if (arg == "--export-pack" && i + 1 < argc)
+                opt.export_pack_dir = fs::u8path(argv[++i]);
             else if (arg == "--data-dir" && i + 1 < argc)
                 opt.data = fs::u8path(argv[++i]);
             else if (arg == "--dump-frame" && i + 1 < argc)
@@ -46,9 +53,9 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("Expected cga, ega or vga");
             } else {
                 std::puts("dave_definitive [--version] [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
-                          "[--dump-frame FILE]"
+                          "[--dump-frame FILE] [--export-pack DIR]"
 #ifdef DAVE_SDL
-                          " [--stereo] [--interpolate] [--hd-dir DIR]"
+                          " [--stereo] [--interpolate] [--pack DIR] [--check-pack DIR]"
 #endif
                 );
                 return arg == "--help" ? 0 : 2;
@@ -57,6 +64,8 @@ int main(int argc, char** argv) {
 #ifdef DAVE_SDL
         if (opt.data.empty())
             opt.data = def::sdl::base_path() / "gamedata";
+        if (!opt.export_pack_dir.empty() || !opt.check_pack_dir.empty())
+            opt.headless = true;
         if (!opt.headless)
             return play(opt);
 #else
@@ -69,6 +78,23 @@ int main(int argc, char** argv) {
         if (opt.video)
             cfg.video_mode = int16_t(opt.video);
         auto game = std::make_unique<Session>(opt.data, cfg, opt.data / "DSCORES.DAV", false);
+        if (!opt.export_pack_dir.empty() && !opt.check_pack_dir.empty())
+            throw std::runtime_error("Choose one pack command");
+        if (!opt.export_pack_dir.empty()) {
+            const auto catalog = dave_pack(*game, true);
+            def::export_pack(catalog, opt.export_pack_dir, dave_pack_previews(opt.data, catalog));
+            std::printf("Exported %zu items. Keep this folder private.\n", catalog.items().size());
+            return 0;
+        }
+#ifdef DAVE_SDL
+        if (!opt.check_pack_dir.empty()) {
+            const auto layer = def::load_pack(dave_pack(*game, true), opt.check_pack_dir, def::sdl::read_pack_png);
+            def::report_pack(std::cout, layer);
+            return std::ranges::any_of(layer.checks, [](const auto& entry) {
+                return entry.status == def::PackStatus::unknown || entry.status == def::PackStatus::invalid;
+            }) ? 2 : 0;
+        }
+#endif
         frame_input in{};
         in.dir = DIR_NONE;
         if (opt.frames == UINT64_MAX)

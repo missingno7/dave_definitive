@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "pack.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <definitive/settings_file.hpp>
@@ -82,7 +83,16 @@ void Session::consume() {
     }
 }
 
-std::span<const int16_t> Session::step(frame_input input, bool audible) {
+void Session::pack_sounds(std::span<const def::PackLayer> layers) {
+    has_replacement_sounds = false;
+    for (unsigned id = 1; id < replacement_sounds.size(); ++id) {
+        const auto* item = def::pack_replacement(layers, sound_binding(id));
+        replacement_sounds[id] = item ? &item->sound : nullptr;
+        has_replacement_sounds |= item != nullptr;
+    }
+}
+
+std::span<const int16_t> Session::step(frame_input input, bool audible, bool use_pack) {
     const auto period_units = 1000 * (retrace_units / retrace_millihertz()); // F2 can change the video mode.
     advance(input);
     consume();
@@ -95,8 +105,18 @@ std::span<const int16_t> Session::step(frame_input input, bool audible) {
         sound_skip_frames(speaker.get(), frames);
         return {};
     }
-    if (frames > pcm.size() ||
-        sound_render_located(speaker.get(), pcm.data(), sources.data(), frames) != frames)
+    if (frames > pcm.size())
+        throw std::runtime_error("Invalid PCM block size");
+    const sound_sample_override replace_sample = [](void* context, unsigned id, uint64_t frame, int16_t* sample) {
+        const auto* cue = static_cast<Session*>(context)->replacement_sounds.at(id);
+        if (!cue)
+            return 0;
+        const auto index = frame * cue->rate / rate;
+        *sample = index < cue->pcm.size() ? cue->pcm[index] : 0;
+        return 1;
+    };
+    sound_set_sample_override(speaker.get(), use_pack && has_replacement_sounds ? replace_sample : nullptr, this);
+    if (sound_render_located(speaker.get(), pcm.data(), sources.data(), frames) != frames)
         throw std::runtime_error("Invalid PCM block size");
     produced = frames;
     return std::span(pcm).first(produced);

@@ -6,9 +6,6 @@
 namespace {
 using Kind = PageArt::Kind;
 using Key = std::uint64_t;
-Key key(Kind kind, unsigned mode, unsigned id = 0) {
-    return (Key(kind) << 56) | (Key(mode) << 32) | id;
-}
 Kind kind_of(Key asset) { return Kind(asset >> 56); }
 
 // Each screen cell has a stable slot. The most recent write is on top.
@@ -25,6 +22,10 @@ void put(def::SceneSample& layer, unsigned slot, Key asset, int x, int y, int w,
     objects.push_back({{slot, layer.epoch}, asset, {double(w), double(h)}, {double(x), double(y)}});
 }
 } // namespace
+
+Key PageArt::key(Kind kind, unsigned mode, unsigned id) {
+    return (Key(kind) << 56) | (Key(mode) << 32) | id;
+}
 
 void PageArt::reset() {
     window = false;

@@ -7,38 +7,28 @@
             throw std::runtime_error(#expr);                                                                 \
     } while (0)
 
-static void save_indexed_bmp(const std::filesystem::path& path, int width, int height) {
-    def::sdl::SurfacePtr image(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_INDEX8), SDL_DestroySurface);
-    CHECK(image && SDL_CreateSurfacePalette(image.get()));
-    std::array<SDL_Color, 256> colors{};
-    colors[0] = {255, 0, 255, 255};
-    colors[250] = {1, 2, 3, 255};
-    CHECK(SDL_SetPaletteColors(SDL_GetSurfacePalette(image.get()), colors.data(), 0, int(colors.size())));
-    CHECK(SDL_LockSurface(image.get()));
-    for (int y = 0; y < height; ++y) {
-        auto* row = static_cast<std::uint8_t*>(image->pixels) + y * image->pitch;
-        for (int x = 0; x < width; ++x)
-            row[x] = x >= width / 4 && x < 3 * width / 4 && y >= height / 4 && y < 3 * height / 4 ? 250 : 0;
-    }
-    SDL_UnlockSurface(image.get());
-    CHECK(SDL_SaveBMP(image.get(), path.string().c_str()));
+static std::shared_ptr<const def::Image> indexed_marker(const def::PackItem& item) {
+    const int width = 2 * item.width, height = 2 * item.height;
+    std::vector<std::uint8_t> colors(width * height), mask(width * height, 1);
+    for (int y = height / 4; y < 3 * height / 4; ++y)
+        for (int x = width / 4; x < 3 * width / 4; ++x) {
+            colors[y * width + x] = 250;
+            mask[y * width + x] = 0;
+        }
+    const auto palette = item.frames.front()->palette();
+    return std::make_shared<def::Image>(width, height, std::move(colors),
+        std::vector<def::Color>(palette.begin(), palette.end()), std::move(mask));
 }
 
-static void save_color_strip(const std::filesystem::path& path, int width, int height, int frames) {
-    def::sdl::SurfacePtr image(
-        SDL_CreateSurface(width * frames * 2, height * 2, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
-    CHECK(image);
-    constexpr std::array<SDL_Color, 8> colors = {{{230, 20, 40, 255}, {20, 220, 60, 255},
+static void paint_explosion(def::PackItem& item) {
+    constexpr std::array<def::Color, 8> colors = {{{230, 20, 40, 255}, {20, 220, 60, 255},
                                                   {30, 60, 230, 255}, {240, 180, 20, 255},
                                                   {200, 30, 220, 255}, {20, 200, 210, 255},
                                                   {220, 220, 220, 255}, {100, 50, 20, 255}}};
-    for (int frame = 0; frame < frames; ++frame) {
-        SDL_Rect cell{frame * width * 2, 0, width * 2, height * 2};
-        CHECK(SDL_FillSurfaceRect(image.get(), &cell,
-                                  SDL_MapSurfaceRGBA(image.get(), colors[frame].r, colors[frame].g,
-                                                     colors[frame].b, colors[frame].a)));
-    }
-    CHECK(SDL_SaveBMP(image.get(), path.string().c_str()));
+    item.frames.clear();
+    for (auto color : colors)
+        item.frames.push_back(std::make_shared<def::Image>(item.width * 2, item.height * 2,
+            std::vector<def::Color>(item.width * item.height * 4, color)));
 }
 
 int main(int argc, char** argv) {
@@ -48,15 +38,15 @@ int main(int argc, char** argv) {
     Options opt;
     opt.data = argv[1];
     opt.frames = 300;
-    opt.hd_dir = "test-hd-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    CHECK(fs::create_directory(opt.hd_dir));
+    const fs::path directory = "test-hd-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    CHECK(fs::create_directory(directory));
     struct Fixture {
         fs::path directory;
         ~Fixture() {
             std::error_code ec;
             fs::remove_all(directory, ec);
         }
-    } fixture{opt.hd_dir};
+    } fixture{directory};
     const auto legacy_config = fixture.directory / "dave.cfg";
     constexpr std::string_view legacy =
         "DAVE_CONFIG 1\r\nvideo 2\r\nsound 0\r\nkeys 1 2 3 4 5 6 7 8 9 10\r\n";
@@ -67,14 +57,28 @@ int main(int argc, char** argv) {
     CHECK(client::save_config(legacy_config, cfg));
     const auto reloaded = client::load_config(legacy_config);
     CHECK(reloaded.video_mode == 2 && reloaded.sound_enabled == 0 && std::ranges::equal(reloaded.keys, cfg.keys));
-    for (auto mode : {"cga", "ega", "vga"})
-        fs::create_directories(opt.hd_dir / mode);
-    def::sdl::SurfacePtr marker(SDL_CreateSurface(32, 32, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
-    CHECK(marker && SDL_FillSurfaceRect(marker.get(), nullptr, SDL_MapSurfaceRGB(marker.get(), 27, 55, 123)));
-    for (auto mode : {"cga", "ega", "vga"})
-        CHECK(SDL_SaveBMP(marker.get(), (opt.hd_dir / mode / "0.bmp").string().c_str()));
-    for (auto mode : {"cga", "ega", "vga"})
-        save_indexed_bmp(opt.hd_dir / mode / "0.idx.bmp", 4, 4);
+    {
+        settings native{};
+        settings_default(&native);
+        const auto faithful = dave_pack(Session(opt.data, native, {}, false), false);
+        def::PackCatalog pack("dave");
+        for (const auto& [id, base] : faithful.items()) {
+            auto item = base;
+            if (item.name.ends_with("/tile/empty")) {
+                item.frames = {std::make_shared<def::Image>(32, 32,
+                    std::vector<def::Color>(32 * 32, {27, 55, 123}))};
+            } else if (item.name.starts_with("vga/dave/")) {
+                item.frames = {indexed_marker(item)};
+            } else if (item.name == "vga/effect/explosion") {
+                paint_explosion(item);
+            } else {
+                continue;
+            }
+            pack.add(std::move(item));
+        }
+        opt.pack_dirs.push_back(directory / "pack");
+        def::export_pack(pack, opt.pack_dirs.front());
+    }
     CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::fit) ==
           (def::Box{33, 0, 933, 700}));
     CHECK(def::fit_frame({0, 0, 1000, 700}, 320, 240, 1.0, def::FrameScale::integer) ==
@@ -269,18 +273,12 @@ int main(int argc, char** argv) {
     CHECK(w.scene.ready() && !w.hd && !w.interpolate);
 
     const unsigned mode = w.session->screen.mode;
-    // The explosion pass also binds the player. Install both before the first draw.
     const int player_id = w.session->screen.player_image;
     const auto player_size = present_size(&w.session->screen, player_id);
     CHECK(player_size.width > 0 && player_size.height > 0);
-    auto indexed_path = w.packs[mode] / (std::to_string(player_id) + ".idx.bmp");
-    save_indexed_bmp(indexed_path, player_size.width * 2, player_size.height * 2);
     const auto explosion_size = present_size(
         &w.session->screen, present_sprite_id(&w.session->screen, SPRITE_EXPLOSION, 0));
     CHECK(explosion_size.width > 0 && explosion_size.height > 0);
-    auto clip_path = w.packs[mode] / "clips";
-    fs::create_directories(clip_path);
-    save_color_strip(clip_path / "explosion.bmp", int(explosion_size.width), int(explosion_size.height), 8);
     auto& explosion = w.session->state.explosions[0];
     explosion = {};
     explosion.active = 1;

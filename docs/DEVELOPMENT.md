@@ -5,7 +5,7 @@ The rules run as C11 without SDL, graphics or the original executable running. T
 - `DEF_ENGINE` overrides the pinned Definitive Engine archive with a local source directory.
 - `DAVE_DATA` enables tests using your local game files. At runtime use `--data-dir DIR` to read a different directory.
 - `DAVE_RECON` points to an optional independent reference checkout, normally `../dave_recon`. Set `DAVE_REFERENCE_TESTS=OFF` to skip it.
-- `DAVE_HD_PACK` points to the generated directory containing `vga/`. See [Aqueduct HD](../art/README.md).
+- `DAVE_HD_PACK` points to the generated directory containing `pack.json`. See [Aqueduct HD](../art/README.md).
 
 ## Controls and settings
 
@@ -23,21 +23,11 @@ Enable **Stereo** in F12 or pass `--stereo` to position effects at their logical
 
 The desktop default is the original indexed VGA picture at 4:3 with Fit scaling and the Nearest filter. Interpolation and HD art start off. This repository has no Android app. Both rendering paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. The scene draws the HUD independently of camera motion. With HD enabled and a pack for the active display mode, it also draws the title, menus, help, level transitions, warp, ending and scores. The client maintains the indexed picture for instant switching and regression tests. The 4:3 view and collision coordinates stay fixed.
 
-Install optional replacements next to the executable under `hd/cga`, `hd/ega` or `hd/vga`. Alternatively, `--hd-dir DIR` selects the parent of these directories and enables replacements. Use the mode's decimal image ID as the file name, for example `vga/0.bmp` for tile zero. For a live palette-linked replacement, save an 8-bit indexed BMP as `ID.idx.bmp`. Its indices use the current game palette, so palette changes recolor the replacement without changing the indexed framebuffer. Index zero is transparent for sprite images and tiles stay opaque. The loader prefers a valid indexed BMP, then an RGBA `ID.png` with straight alpha on SDL 3.4+, then a painted `ID.bmp` with RGB (255, 0, 255) transparency. A 16 by 16 tile accepts a square image at 32, 48, 64, 80, 96, 112 or 128 pixels. Sprites use the unshifted image ID and the same integer factors on both axes. Restart after editing files. Missing and invalid files retain the base art. The default build has no art dependency. [Aqueduct HD](../art/README.md) is a separate optional VGA pack. Set `DAVE_HD_PACK` to its generated root to install it and enable the real-pack test. On Windows, use `Dave HD.cmd` to launch it. F12 switches between HD and classic art. HD uses linear sampling by default and stores its filter separately.
+Install a pack next to the executable as `hd/pack.json` with its media folders, or use `--pack DIR` to select another pack and enable it. Repeat the flag to add layers. F12 switches layered art and sounds. HD art starts with linear sampling and stores its filter separately.
 
-Page images follow the same density and extension rules. Use the relative paths below inside each display mode directory.
+Run `--export-pack DIR` to make a private reference catalog. Each declaration has a stable name, such as `vga/pickup/crystal-blue`, and the corresponding logical bounds. Run `--check-pack DIR` before using or sharing a pack. The scene composes native XOR and partial-mask sprites over indexed art. An overlap with a replacement uses a cutout.
 
-| Stem | Contents |
-|---|---|
-| `hud/<id>`, `hud/border` | Score, lives, inventory, two-pixel fuel units and the horizontal rules |
-| `font/normal/<code>`, `font/inverse/<code>` | 8 × 8 cells, decimal character codes |
-| `title/<id>`, `panel/<id>`, `help/<id>`, `warp/<id>` | Animated logo pieces, F2 pictures, masked examples and tube signs |
-
-In indexed packs, status icons, fuel units, help characters and warp signs use transparent index zero. Digits, borders, panel pictures and glyphs are opaque. The scene composes native XOR and partial-mask sprites over indexed art. An overlap with a replacement uses a cutout. HD mode omits stale native fragments left by tile rewrites.
-
-To replace the explosion cycle, put a horizontal `explosion.idx.bmp`, `explosion.png` or `explosion.bmp` strip in `hd/cga/clips`, `hd/ega/clips` or `hd/vga/clips`. Use transparent index zero for indexed art, RGBA for PNG and magenta for painted BMP. Each frame has the original logical size at a uniform 1×–8× density. The clip loads on first use in each mode and follows the HD toggle. A missing or invalid clip falls back to individual sprite replacements and then to the original art.
-
-The four original frames each last 13 retraces. A strip with any supported frame count spans the same 52 retraces and repeats until the explosion expires after 110 retraces. Only the game changes its position and lifetime.
+`vga/effect/explosion` uses the game phase. The four original frames each last 13 retraces. A replacement strip follows the same 52-retrace cycle until the explosion expires after 110 retraces. See the [Aqueduct HD build and conversion](../art/README.md) for a pack with maps, UI, clips and layers.
 
 ## Verification
 

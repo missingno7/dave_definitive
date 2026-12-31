@@ -27,6 +27,10 @@ void sound_skip_frames(struct sound_player *sp, size_t frames);
 void sound_advance(struct sound_player *sp, double seconds);
 int sound_busy(const struct sound_player *sp);
 void sound_set_enabled(struct sound_player *sp, int enabled);
+/* Presentation-only substitution for the cue accepted by the native driver.
+ * The callback returns zero for a cue that should keep the native tone. */
+typedef int (*sound_sample_override)(void *context, unsigned id, uint64_t frame, int16_t *sample);
+void sound_set_sample_override(struct sound_player *sp, sound_sample_override sample, void *context);
 
 #ifdef __cplusplus
 }

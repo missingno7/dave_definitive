@@ -76,7 +76,7 @@ def verify(archive, path, data):
         raise RuntimeError("Missing or incomplete setup instructions: " + result.stderr)
     args = ["--data-dir", data, "--frames", "2400", "--video", "vga"]
     run(client, *args, "--headless", "--dump-frame", "classic.idx", cwd=path)
-    run(client, *args, "--hd-dir", client.parent / "hd", "--interpolate", "--dump-frame", "hd.idx", cwd=path)
+    run(client, *args, "--pack", client.parent / "hd", "--interpolate", "--dump-frame", "hd.idx", cwd=path)
     pixels = (path / "classic.idx").read_bytes()
     if len(pixels) != 64000 or pixels != (path / "hd.idx").read_bytes():
         raise ValueError("Unexpected simulation output")

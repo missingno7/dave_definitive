@@ -2,6 +2,7 @@
 #include <array>
 #include <definitive/clock.hpp>
 #include <definitive/indexed.hpp>
+#include <definitive/pack.hpp>
 #include <filesystem>
 #include <memory>
 #include <numeric>
@@ -12,7 +13,8 @@
 
 namespace fs = std::filesystem;
 struct Options {
-    fs::path data, dump, hd_dir;
+    fs::path data, dump, export_pack_dir, check_pack_dir;
+    std::vector<fs::path> pack_dirs;
     uint64_t frames = UINT64_MAX;
     int video = 0;
     bool headless = false, interpolate = false, stereo = false;
@@ -34,6 +36,8 @@ public:
 private:
     using Player = std::unique_ptr<sound_player, decltype(&sound_destroy)>;
     Player speaker;
+    std::array<const def::PackSound*, DATA_SOUND_COUNT + 1> replacement_sounds{};
+    bool has_replacement_sounds{};
     def::IndexedCatalog art_;
     static constexpr size_t capacity = 802;
     std::array<int16_t, capacity> pcm{};
@@ -47,8 +51,11 @@ private:
 public:
     present screen{};
     const def::IndexedCatalog& art() const { return art_; }
+    const data_soundbank& sounds() const { return data.presentation.sounds; }
     Session(const fs::path& data, settings cfg, const fs::path& scores, bool render_pcm);
-    std::span<const int16_t> step(frame_input input, bool audible = true);
+    void pack_sounds(std::span<const def::PackLayer> layers);
+    bool has_pack_audio() const { return has_replacement_sounds; }
+    std::span<const int16_t> step(frame_input input, bool audible = true, bool use_pack = false);
     std::span<const def::Stereo> stereo(bool spatial);
     void colors(std::span<def::Color> destination) const;
     void finish(const Options&) const;

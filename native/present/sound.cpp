@@ -25,6 +25,7 @@ struct driver_state {
     struct sound_source source;
     const struct data_sound *sound; /* NULL represents SoundPtr == 0 */
     size_t next;
+    uint64_t audio_frame;
     uint16_t timer_rate;
     uint8_t priority, divide, count;
 };
@@ -37,6 +38,8 @@ struct sound_player {
     struct sound_source tone_source;
     double now, next_irq, timer_start, tone_start;
     uint32_t irq_period; /* actual PIT ch0 reload; zero register means 65536 */
+    sound_sample_override override_sample;
+    void *override_context;
 };
 
 /* Test-only observation of native scheduling, never linked into the game.
@@ -157,6 +160,7 @@ static void play(struct sound_player *sp, int id, struct sound_source source)
     sp->driver.source = source;
     sp->driver.next = 0u;
     sp->driver.priority = sound->priority;
+    sp->driver.audio_frame = 0;
     sp->driver.divide = sp->driver.count = sound->rate;
     if (sound->rate > 1u) {
         divisor = (uint16_t)(65536u / sound->rate);
@@ -228,14 +232,18 @@ size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_
         return 0u;
     for (i = 0u; i < frames; ++i) {
         int16_t sample = 0;
-        if (sp->speaker)
+        const auto& cue = sp->driver;
+        const bool replaced = sp->override_sample && cue.sound && sp->enabled &&
+                              sp->override_sample(sp->override_context, cue.sound->id, cue.audio_frame, &sample);
+        if (!replaced && sp->speaker)
             sample = 8192 * def::Pulse::level(sp->now - sp->tone_start,
                                               sp->tone_divisor, (sp->tone_divisor + 1u) / 2u);
         pcm[i] = sample;
         if (sources) {
             static const struct sound_source none = {0, 0};
-            sources[i] = sp->speaker ? sp->tone_source : none;
+            sources[i] = replaced ? cue.source : sp->speaker ? sp->tone_source : none;
         }
+        ++sp->driver.audio_frame;
         advance_clocks(sp, PIT_HZ / sp->sample_rate);
     }
     return frames;
@@ -243,8 +251,10 @@ size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_
 
 void sound_skip_frames(struct sound_player *sp, size_t frames)
 {
-    for (size_t i = 0; i < frames; ++i)
+    for (size_t i = 0; i < frames; ++i) {
+        ++sp->driver.audio_frame;
         advance_clocks(sp, PIT_HZ / sp->sample_rate);
+    }
 }
 
 int sound_busy(const struct sound_player *sp)
@@ -256,4 +266,12 @@ void sound_set_enabled(struct sound_player *sp, int enabled)
 {
     if (sp)
         sp->enabled = (uint8_t)enabled != 0u; /* original tests low byte only */
+}
+
+void sound_set_sample_override(struct sound_player *sp, sound_sample_override sample, void *context)
+{
+    if (sp) {
+        sp->override_sample = sample;
+        sp->override_context = context;
+    }
 }

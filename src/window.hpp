@@ -6,6 +6,7 @@
 #include "touch.hpp"
 #include "initials.hpp"
 #include "config.hpp"
+#include "pack.hpp"
 #include <ctime>
 #include <definitive/menu.hpp>
 #include <definitive/sdl_audio_output.hpp>
@@ -14,6 +15,7 @@
 #include <definitive/sdl_host.hpp>
 #include <definitive/sdl_overlay.hpp>
 #include <definitive/sdl_paths.hpp>
+#include <definitive/sdl_pack.hpp>
 #include <definitive/sdl_pointer.hpp>
 #include <definitive/sdl_scene.hpp>
 #include <definitive/settings_file.hpp>
@@ -77,8 +79,10 @@ struct Window {
     Backdrops backdrops;
     def::sdl::SceneRenderer sprites{display.renderer()};
     bool interpolate{}, hd{}, spatial{};
-    std::array<fs::path, DATA_MODE_COUNT> packs{};
-    std::array<bool, DATA_MODE_COUNT> explosion_clips_loaded{};
+    std::vector<def::PackLayer> pack_layers;
+    std::unique_ptr<def::PackCatalog> faithful_art;
+    std::array<bool, DATA_MODE_COUNT> named_art{};
+    std::set<std::uint64_t> loaded_clips;
     Input controls;
     TouchControls touch;
     Initials initials;
@@ -90,6 +94,7 @@ struct Window {
     }
     static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
     double elapsed{};
+    double presentation_seconds{};
     bool quit{}, menu{}, muted{}, dirty{true}, skip_delta{};
 
     explicit Window(const Options& options) : opt(options), persist(opt.frames == UINT64_MAX) {
@@ -107,7 +112,6 @@ struct Window {
             settings_default(&cfg);
             cfg.control[1] = 0;
         }
-        auto hd_dir = opt.hd_dir.empty() ? def::sdl::base_path() / "hd" : opt.hd_dir;
         if (persist) {
             spatial = def::read_text_file(prefs / "stereo", 1).text == "1";
             auto flags = def::read_text_file(prefs / "presentation", 3).text;
@@ -118,22 +122,38 @@ struct Window {
                     frame_scale = def::FrameScale(flags[2] - '0');
             }
         }
-        constexpr const char* modes[] = {"cga", "ega", "vga"};
-        for (unsigned i = 0; i < DATA_MODE_COUNT; i++) {
-            auto path = hd_dir / modes[i];
-            std::error_code ec;
-            if (fs::is_directory(path, ec))
-                packs[i] = std::move(path);
-        }
+        auto pack_dirs = opt.pack_dirs;
+        const auto installed = def::sdl::base_path() / "hd";
+        if (fs::is_regular_file(installed / "pack.json") &&
+            std::ranges::none_of(pack_dirs, [&](const auto& dir) { return fs::equivalent(dir, installed); }))
+            pack_dirs.insert(pack_dirs.begin(), installed);
         if (persist)
             touch.load(prefs / "touch-layout");
         spatial |= opt.stereo;
         interpolate |= opt.interpolate;
-        hd |= !opt.hd_dir.empty();
         if (opt.video)
             cfg.video_mode = int16_t(opt.video);
         session = std::make_unique<Session>(opt.data, cfg, (persist ? prefs : opt.data) / "DSCORES.DAV",
                                             audio.available());
+        if (!pack_dirs.empty()) {
+            faithful_art = std::make_unique<def::PackCatalog>(dave_pack(*session, true));
+            for (const auto& path : pack_dirs) {
+                pack_layers.push_back(def::load_pack(*faithful_art, path, def::sdl::read_pack_png));
+                for (const auto& check : pack_layers.back().checks)
+                    if (check.status == def::PackStatus::unknown || check.status == def::PackStatus::invalid)
+                        SDL_Log("Pack item %s: %s", check.name.c_str(),
+                                check.detail.empty() ? "unknown name" : check.detail.c_str());
+            }
+            constexpr std::string_view prefixes[]{"cga/", "ega/", "vga/"};
+            for (const auto& [id, item] : faithful_art->items()) {
+                if (!def::pack_replacement(pack_layers, id))
+                    continue;
+                for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
+                    named_art[mode] |= item.name.starts_with(prefixes[mode]);
+            }
+            session->pack_sounds(pack_layers);
+            hd |= !opt.pack_dirs.empty();
+        }
         save();
         if (!audio.available())
             SDL_Log("Audio unavailable, continuing silently");
@@ -161,8 +181,9 @@ struct Window {
         audio.pause(true);
     }
     bool fullscreen() const { return SDL_GetWindowFlags(display.window()) & SDL_WINDOW_FULLSCREEN; }
-    bool has_pack() const { return !packs[session->screen.mode].empty(); }
-    def::Filter active_filter() const { return hd && has_pack() ? hd_filter : filter; }
+    bool has_pack_art() const { return named_art[session->screen.mode]; }
+    bool has_pack() const { return has_pack_art() || session->has_pack_audio(); }
+    def::Filter active_filter() const { return hd && has_pack_art() ? hd_filter : filter; }
     void save_presentation() const {
         const char flags[]{interpolate ? '1' : '0', hd ? '1' : '0', char('0' + int(frame_scale))};
         if (persist && def::write_text_file_atomic(prefs / "presentation", {flags, sizeof flags}).status !=
@@ -176,7 +197,7 @@ struct Window {
             toggle();
             break;
         case 1: {
-            const bool enhanced = hd && has_pack();
+            const bool enhanced = hd && has_pack_art();
             auto& current = enhanced ? hd_filter : filter;
             if (enhanced)
                 current = current == def::Filter::Linear ? def::Filter::Nearest : def::Filter::Linear;
@@ -361,7 +382,8 @@ struct Window {
         input.dos_seconds = persist ? seconds_today() : 0;
         {
             def::Measure timing(&stats, def::Phase::simulation);
-            session->step(input, !muted);
+            presentation_seconds += session->period();
+            session->step(input, !muted, hd);
         }
         publish();
         pump(session->stereo(spatial));
@@ -417,71 +439,78 @@ struct Window {
 
     void bind_art(const def::SceneSample& sample) {
         for (const auto& obj : sample.objects) {
-            if (obj.animation && has_pack()) {
-                const unsigned mode = session->screen.mode;
-                if (!explosion_clips_loaded[mode]) {
-                    explosion_clips_loaded[mode] = true;
-                    const auto id = uint16_t(obj.asset);
-                    const auto& meta = session->screen.images.at(mode).at(id);
-                    std::optional<std::uint8_t> transparent;
-                    if (meta.kind == DATA_IMAGE_SPRITE)
-                        transparent = 0;
-                    auto frames = def::sdl::sprite_strip(
-                        packs[mode] / "clips" / "explosion", meta.width, meta.height,
-                        session->screen.palettes[mode], transparent, {255, 0, 255});
-                    if (!frames.empty()) {
-                        const auto key = GameScene::explosion_clip(mode);
-                        if (!sprites.replace_clip(key, meta.width, meta.height, std::move(frames)))
-                            SDL_Log("Invalid HD explosion clip for display mode %u", mode);
-                    }
-                }
+            if (obj.animation && loaded_clips.insert(obj.animation->clip).second) {
+                if (const auto* clip = def::pack_replacement(pack_layers, obj.animation->clip))
+                    if (!sprites.replace_clip(clip->binding, clip->width, clip->height, clip->frames))
+                        throw std::runtime_error("Cannot bind pack animation " + clip->name);
             }
             if (sprites.contains(obj.asset))
                 continue;
-            auto art = GameScene::sprite(*session, obj.asset);
+            const auto* base = faithful_art ? faithful_art->find(obj.asset) : nullptr;
+            const auto art = base ? def::Sprite{base->frames.front(), base->width, base->height,
+                                                 base->pivot_x, base->pivot_y}
+                                  : GameScene::sprite(*session, obj.asset);
             sprites.bind(obj.asset, art);
-            if (!has_pack())
-                continue;
-            const unsigned mode = session->screen.mode;
-            const auto id = uint16_t(obj.asset);
-            const bool page = PageArt::owns(obj.asset);
-            const auto stem = page ? PageArt::stem(obj.asset) : std::to_string(id);
-            std::optional<std::uint8_t> transparent;
-            if (page ? PageArt::transparent(obj.asset)
-                     : (session->screen.images.at(mode).at(id).kind == DATA_IMAGE_SPRITE || (obj.asset >> 32) != 0))
-                transparent = 0;
-            auto bitmap = def::sdl::sprite_replacement(packs[mode] / stem, art,
-                                                       session->screen.palettes[mode], transparent,
-                                                       {255, 0, 255});
-            if (bitmap && !sprites.replace(obj.asset, std::move(bitmap)))
-                SDL_Log("HD bitmap dimensions differ from %s", stem.c_str());
+            if (const auto* replacement = def::pack_replacement(pack_layers, obj.asset)) {
+                if (!replacement->frames.empty() && !sprites.replace(obj.asset, replacement->frames.front()))
+                    throw std::runtime_error("Cannot bind pack image " + replacement->name);
+            }
         }
     }
 
-    // Select alternate art after the indexed/XOR pass. Bits 48..50 are
-    // unused by tile keys and distinct from restored tile cache keys.
-    static constexpr unsigned join_shift = 48;
-    void join_tiles(def::SceneSample& sample) {
-        constexpr const char* names[] = {"", "submerged", "left", "right", "both"};
-        const auto mode = session->screen.mode;
+    void animate_pack(def::SceneSample& sample) const {
+        if (!hd || pack_layers.empty())
+            return;
+        const double seconds = presentation_seconds + elapsed;
+        for (auto& obj : sample.objects)
+            if (const auto* item = def::pack_replacement(pack_layers, obj.asset))
+                if (const auto phase = def::pack_animation(*item, seconds, obj.id.slot))
+                    obj.animation = *phase;
+    }
+
+    // Alternate art is selected after the indexed/XOR pass.
+    static constexpr unsigned variant_shift = 48;
+    static constexpr std::uint64_t variant_bit = std::uint64_t{1} << 54;
+    void variant_tiles(def::SceneSample& sample) {
+        if (pack_layers.empty())
+            return;
         for (auto& obj : sample.objects) {
-            const auto join = scene.join(obj.id.slot);
-            if (join == GameScene::Join::None)
+            const auto* item = def::pack_replacement(pack_layers, obj.asset);
+            if (!item || item->tile_variants.empty())
                 continue;
-            const auto key = obj.asset | (std::uint64_t(join) << join_shift);
+            const auto cell = scene.cell(obj.id.slot, session->screen.mode);
+            if (!cell)
+                continue;
+            const auto selected = def::pack_tile_variant(*item, cell->column, cell->row, cell->neighbors);
+            if (!selected)
+                continue;
+            const auto key = variant_bit | (std::uint64_t(*selected) << variant_shift) | obj.asset;
             if (!sprites.contains(key)) {
-                const auto art = GameScene::sprite(*session, obj.asset);
-                sprites.bind(key, art);
-                const auto path = packs[mode] / names[unsigned(join)] / std::to_string(std::uint16_t(obj.asset));
-                if (auto alt = def::sdl::sprite_replacement(path, art, session->screen.palettes[mode], {},
-                                                            {255, 0, 255}))
-                    sprites.replace(key, std::move(alt));
+                const auto* base = faithful_art->find(obj.asset);
+                sprites.bind(key, {base->frames.front(), item->width, item->height, item->pivot_x, item->pivot_y});
+                if (!sprites.replace(key, item->tile_variants[*selected].image))
+                    throw std::runtime_error("Cannot bind tile variant " + item->name);
             }
-            const auto original = obj.asset;
             obj.asset = key;
-            if (!sprites.has_part_replacement(obj))
-                obj.asset = original;
+            obj.animation.reset();
         }
+    }
+
+    def::SceneSample pack_glows(const def::SceneSample& scene_sample) {
+        def::SceneSample glows{scene_sample.epoch, scene_sample.camera};
+        for (const auto& obj : scene_sample.objects) {
+            const auto* item = def::pack_replacement(pack_layers, obj.asset);
+            if (!item || !item->glow)
+                continue;
+            const auto& glow = *item->glow;
+            const auto key = (std::uint64_t{1} << 53) | obj.asset;
+            const int side = glow.image->width();
+            if (!sprites.contains(key))
+                sprites.bind(key, {glow.image, side, side, side / 2, side / 2});
+            glows.objects.push_back({obj.id, key, {double(side), double(side)},
+                {obj.position.x - item->pivot_x + glow.x, obj.position.y - item->pivot_y + glow.y}});
+        }
+        return glows;
     }
 
     void render_level(def::Box r, std::vector<def::InspectedPart>* inspection = nullptr) {
@@ -491,10 +520,16 @@ struct Window {
         auto draw = [&](const def::SceneSample& layer, int first, int end, bool bound = false) {
             if (layer.objects.empty())
                 return;
+            std::optional<def::SceneSample> decorated;
+            if (!bound && hd && !pack_layers.empty()) {
+                decorated = layer;
+                animate_pack(*decorated);
+            }
+            const auto& picture = decorated ? *decorated : layer;
             if (!bound)
-                bind_art(layer);
+                bind_art(picture);
             const def::Box clip{r.x, r.y + line(first), r.w, line(end) - line(first)};
-            sprites.draw_clipped(layer, r, {320, 200}, clip, active_filter(), hd, palette, inspection);
+            sprites.draw_clipped(picture, r, {320, 200}, clip, active_filter(), hd, palette, inspection);
         };
         auto ren = display.renderer();
         const auto bg = palette[0];
@@ -503,11 +538,11 @@ struct Window {
             throw std::runtime_error(SDL_GetError());
         auto world = scene.has_world() ? scene.sample(elapsed / session->period(), interpolate && scene.ready())
                                        : def::SceneSample{};
-        if (hd && has_pack()) {
+        if (hd && has_pack_art()) {
             const SDL_FRect field{area.x, area.y + line(16), area.w, float(line(166) - line(16))};
             const double range = (LEVEL_COLS - VIEW_COLUMNS) * 16.;
-            backdrops.draw(ren, packs[p.mode], scene.has_world() ? session->state.level.index + 1 : 0,
-                           world.camera.x / range, area, field);
+            const int level = scene.has_world() ? session->state.level.index + 1 : 0;
+            backdrops.draw(ren, pack_layers, p.mode, level, world.camera.x / range, area, field);
         }
         draw(p.page.hud, 0, 200);
         if (scene.has_world()) {
@@ -515,21 +550,28 @@ struct Window {
             if (!interpolate && p.mode != DATA_MODE_VGA)
                 for (auto& obj : world.objects)
                     obj.position.x = 2 * std::floor(obj.position.x / 2);
+            animate_pack(world);
             bind_art(world);
             const auto first = inspection ? inspection->size() : 0;
-            auto resolved = xor_art.prepare(*session, scene, world, sprites, hd && has_pack(), interpolate);
-            if (hd && has_pack())
-                join_tiles(resolved);
+            auto resolved = xor_art.prepare(*session, scene, world, sprites, hd && has_pack_art(), interpolate);
+            if (hd)
+                variant_tiles(resolved);
             // The player can overlap the upper border on a warp jump.
             const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
             draw(resolved, top, 166, true);
+            if (hd && !pack_layers.empty()) {
+                const auto glows = pack_glows(world);
+                if (!glows.objects.empty())
+                    sprites.draw_clipped(glows, r, {320, 200}, {r.x, r.y + line(16), r.w, line(166) - line(16)},
+                                         active_filter(), false, palette);
+            }
             if (inspection) {
                 for (std::size_t i = first; i < inspection->size(); ++i) {
                     auto& part = (*inspection)[i];
                     const auto asset = world.objects[i - first].asset;
-                    if ((part.object.asset >> join_shift) & 0x7) {
+                    if (part.object.asset & variant_bit) {
                         part.object = world.objects[i - first];
-                        part.source = "joined tile";
+                        part.source = "tile variant";
                     } else if (part.object.asset != asset) {
                         part.object = world.objects[i - first];
                         part.source = part.object.id.slot == 1 ? "indexed mask" :
@@ -551,17 +593,17 @@ struct Window {
         }
         // The DOS window clears its interior by writing opaque spaces. A
         // transparent font needs a single backing surface below all glyphs.
-        if (hd && has_pack() && p.page.window) {
+        if (hd && has_pack_art() && p.page.window) {
             const auto column = [&](int x) { return int(std::round(x * r.w / 320.)); };
             const int x = column(p.win_x1 * 8), y = line(p.win_y1 * 8);
-            backdrops.panel(ren, packs[p.mode],
-                            {float(r.x + x), float(r.y + y), float(column((p.win_x2 + 1) * 8) - x),
-                             float(line((p.win_y2 + 1) * 8) - y)});
+            const SDL_FRect bounds{float(r.x + x), float(r.y + y), float(column((p.win_x2 + 1) * 8) - x),
+                                   float(line((p.win_y2 + 1) * 8) - y)};
+            backdrops.panel(ren, pack_layers, p.mode, bounds);
         }
         draw(p.page.overlay, 0, 200);
     }
     def::Box draw_picture(def::Box area) {
-        const bool enhanced = (interpolate && scene.ready()) || (hd && has_pack());
+        const bool enhanced = (interpolate && scene.ready()) || (hd && has_pack_art());
         if (dirty && !enhanced) {
             session->colors(rgba);
             picture.upload(PRESENT_WIDTH, PRESENT_HEIGHT, rgba, def::scaler(filter));

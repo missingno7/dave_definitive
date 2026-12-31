@@ -1,6 +1,5 @@
 #include "window.hpp"
 #include <iostream>
-#include <chrono>
 #include <fstream>
 #include <map>
 #include <set>
@@ -20,7 +19,9 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     opts.data = data;
     opts.video = verify_default && mode == 3 ? 0 : mode;
     opts.frames = 100000;
+    if (real_pack) opts.pack_dirs.push_back(pack_root);
     client::Window w(opts);
+    if (real_pack) w.hd = false;
     CHECK(!w.hd && !w.interpolate && w.filter == def::Filter::Nearest &&
           w.frame_scale == def::FrameScale::fit);
     auto& s = *w.session;
@@ -45,37 +46,16 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     // Test art is generated in a new private directory, never in the
     // installed pack. Register every observed page binding before first use.
     const std::string mode_name = std::array{"cga", "ega", "vga"}[mode - 1];
-    const auto pack = fs::current_path() / ("page-art-" + mode_name + "-" +
-        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    if (!verify_default) {
-        CHECK(fs::create_directory(pack));
-        w.packs.at(p.mode) = real_pack ? pack_root / mode_name : pack;
-    }
-    struct Markers {
-        fs::path directory;
-        std::set<std::string> stems;
-        ~Markers() {
-            if (directory.empty()) return;
-            std::error_code ec;
-            for (const auto& stem : stems)
-                fs::remove(directory / (stem + ".bmp"), ec);
-            for (auto dir : {"hud", "title", "panel", "help", "warp", "font/normal", "font/inverse", "font"})
-                fs::remove(directory / dir, ec);
-            fs::remove(directory, ec);
-        }
-    } markers{verify_default ? fs::path{} : pack, {}};
+    std::set<std::uint64_t> markers;
     auto prepare = [&](const def::SceneSample& layer) {
         for (const auto& obj : layer.objects) {
             if (!PageArt::owns(obj.asset)) continue;
-            const auto stem = PageArt::stem(obj.asset);
-            if (!markers.stems.insert(stem).second) continue;
-            auto file = pack / (stem + ".bmp");
-            fs::create_directories(file.parent_path());
-            def::sdl::SurfacePtr image(SDL_CreateSurface(int(obj.size.width) * 2, int(obj.size.height) * 2,
-                                                        SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
-            CHECK(image && SDL_FillSurfaceRect(image.get(), nullptr,
-                                                SDL_MapSurfaceRGB(image.get(), 23, 57, 91)));
-            CHECK(SDL_SaveBMP(image.get(), file.string().c_str()));
+            if (!markers.insert(obj.asset).second) continue;
+            auto base = PageArt::sprite(p, obj.asset);
+            const int width = base.width * 2, height = base.height * 2;
+            w.sprites.bind(obj.asset, base);
+            CHECK(w.sprites.replace(obj.asset, std::make_shared<def::Image>(width, height,
+                std::vector<def::Color>(width * height, {23, 57, 91}))));
         }
     };
     using Entry = std::tuple<std::string, int, int>;
@@ -129,18 +109,21 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             const auto& a = parts[i].object;
             const auto& b = hd[i].object;
             CHECK(a.id == b.id && a.position == b.position && a.size == b.size && a.asset == b.asset);
-            CHECK(a.animation == b.animation && a.effect_phase == b.effect_phase);
+            const bool crystal = real_pack && !PageArt::owns(a.asset) &&
+                                 (std::uint16_t(a.asset) == 47 || std::uint16_t(a.asset) == 49);
+            CHECK((crystal ? !a.animation && b.animation.has_value() : a.animation == b.animation) &&
+                  a.effect_phase == b.effect_phase);
             const bool page = PageArt::owns(a.asset);
             const auto stem = page ? PageArt::stem(a.asset) : std::to_string(std::uint16_t(a.asset));
             ++usage[{stem, int(a.size.width), int(a.size.height)}];
             if (parts[i].source == "indexed XOR") ++xor_draws;
             if (real_pack) {
                 const auto& part = hd[i];
-                const auto source = a.animation ? "clip" : "image";
+                const auto source = b.animation ? "clip" : "image";
                 if (a.animation) CHECK(part.frames == 12);
-                const bool joined = w.scene.has_world() && !page &&
-                                    w.scene.join(a.id.slot) != GameScene::Join::None;
-                if (part.source != (joined ? "joined tile" : source) || part.tex_width != 8 * a.size.width ||
+                if (crystal) CHECK(part.frames == 4);
+                const bool alternate = part.source == "tile variant";
+                if ((!alternate && part.source != source) || part.tex_width != 8 * a.size.width ||
                     part.tex_height != 8 * a.size.height) {
                     std::cerr << label << " " << stem << " got " << part.source << " "
                               << part.tex_width << 'x' << part.tex_height << " " << part.reason << '\n';

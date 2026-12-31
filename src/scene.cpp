@@ -15,6 +15,19 @@ uint64_t GameScene::explosion_clip(unsigned mode) {
     return (uint64_t{1} << 63) | mode;
 }
 
+std::optional<GameScene::TileCell> GameScene::cell(unsigned slot, unsigned mode) const {
+    if (column_ < 0 || slot < 100 || slot >= 100 + LEVEL_ROWS * LEVEL_COLS)
+        return std::nullopt;
+    const int column = (slot - 100) % LEVEL_COLS, row = (slot - 100) / LEVEL_COLS;
+    const auto at = [&](int x, int y) -> std::optional<std::uint64_t> {
+        if (x < column_ || x >= column_ + VIEW_COLUMNS || y < 0 || y >= LEVEL_ROWS)
+            return std::nullopt;
+        return key(mode, tiles_[y][x]);
+    };
+    return TileCell{column, row, {at(column, row - 1), at(column + 1, row),
+                                  at(column, row + 1), at(column - 1, row)}};
+}
+
 // A tile copy cancels any XOR pixels at the same position. When the game
 // later erases that actor by XOR, the covered part remains until the next
 // tile write. Recover the stamps at copy time from the previous publication
