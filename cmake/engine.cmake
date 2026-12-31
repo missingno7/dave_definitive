@@ -8,8 +8,8 @@ else()
         cmake_policy(SET CMP0135 NEW)
     endif()
     FetchContent_Declare(definitive_engine
-        URL https://codeload.github.com/missingno7/definitive_engine/tar.gz/cc589e099c6b0ebf8bb36ec63930c9864f51b619
-        URL_HASH SHA256=7f8e07c5764ab7f430ed41e242c79116caf1e00584d667a289c30a868001230d
+        URL https://codeload.github.com/missingno7/definitive_engine/tar.gz/dacb667a4eaf0e827ee76024ad057c0377bbfcb7
+        URL_HASH SHA256=2e0ae7044f3f8dc4225fd9c251ad8e9b5bfadb85ee4e0abce754fc24fa4fb902
         TLS_VERIFY ON)
     FetchContent_MakeAvailable(definitive_engine)
     set(DEF_ENGINE "${definitive_engine_SOURCE_DIR}")
