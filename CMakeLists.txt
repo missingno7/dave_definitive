@@ -118,12 +118,14 @@ if(BUILD_TESTING)
             endif()
             add_test(NAME sdl_pages COMMAND page_test "${DAVE_DATA}")
             add_test(NAME sdl_default_picture COMMAND page_test "${DAVE_DATA}" --verify-default)
+            add_test(NAME sdl_tablet_layout COMMAND page_test "${DAVE_DATA}"
+                --tablet-pictures "${CMAKE_CURRENT_BINARY_DIR}/tablet-pictures")
             add_executable(pack_test tests/pack.cpp)
             target_link_libraries(pack_test PRIVATE frontend)
             add_test(NAME sdl_pack_round_trip COMMAND pack_test "${DAVE_DATA}")
             set_tests_properties(sdl_pack_round_trip PROPERTIES TIMEOUT 90 ENVIRONMENT
                 "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
-            set_tests_properties(sdl_playback sdl_interactive sdl_pages sdl_default_picture PROPERTIES TIMEOUT 15
+            set_tests_properties(sdl_playback sdl_interactive sdl_pages sdl_default_picture sdl_tablet_layout PROPERTIES TIMEOUT 15
                 ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
             set_tests_properties(sdl_pages sdl_default_picture PROPERTIES TIMEOUT 60)
             if(DAVE_HD_PACK)

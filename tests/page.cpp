@@ -427,15 +427,63 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     std::cout << mode_name << " matched " << compared << " samples, " << replacements << " HD draws, "
               << xor_draws << " XOR composites, " << usage.size() << " observed image keys\n";
 }
+
+void tablet_pictures(const fs::path& data, const fs::path& output) {
+    Options opts;
+    opts.data = data;
+    opts.touch = true;
+    opts.frames = 1000;
+    client::Window w(opts);
+    auto& session = *w.session;
+    for (int step = 0; step < 300 && session.state.mode != MODE_PLAY; ++step) {
+        frame_input input{};
+        input.dir = DIR_NONE;
+        input.key = 0x3920;
+        session.step(input);
+        w.publish();
+    }
+    CHECK(session.state.mode == MODE_PLAY);
+    fs::create_directories(output);
+    for (const auto& [width, height] : {std::pair{1920, 1200}, std::pair{2400, 1080}}) {
+        CHECK(SDL_SetWindowSize(w.display.window(), width, height));
+        w.ui.update();
+        const auto area = w.ui.output();
+        CHECK((area == def::Box{0, 0, width, height}));
+        const auto picture = w.draw_picture(area);
+        w.touch.project(area, w.ui.safe(), picture);
+        for (std::size_t control = 0; control < 5; ++control) {
+            const auto box = w.touch.bounds(control);
+            CHECK(box.w >= height / 12 && box.h >= height / 12);
+            CHECK(box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height);
+            CHECK(box.x + box.w <= picture.x || box.x >= picture.x + picture.w);
+        }
+        const auto up = w.touch.bounds(1);
+        w.touch.pointer({def::sdl::Phase::down, 1, up.x + up.w / 2, up.y + up.h / 2, true}, false);
+        frame_input input{};
+        w.touch.apply(input);
+        CHECK(input.dir == DIR_N);
+        w.touch.pointer({def::sdl::Phase::up, 1, up.x + up.w / 2, up.y + up.h / 2, true}, false);
+        w.touch.draw(w.ui);
+        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+        CHECK(frame && frame->w == width && frame->h == height);
+        const auto filename = output / ("dave-" + std::to_string(width) + "x" + std::to_string(height) + ".png");
+        CHECK(SDL_SavePNG(frame.get(), reinterpret_cast<const char*>(filename.u8string().c_str())));
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) try {
     const bool verify = argc == 4 && std::string_view(argv[2]) == "--verify-hd";
     const bool verify_default = argc == 3 && std::string_view(argv[2]) == "--verify-default";
-    if (argc != 2 && !verify && !verify_default && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
-        throw std::invalid_argument("page_test DATA [--manifest TSV | --verify-hd DIR | --verify-default]");
+    const bool tablets = argc == 4 && std::string_view(argv[2]) == "--tablet-pictures";
+    if (argc != 2 && !verify && !verify_default && !tablets && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
+        throw std::invalid_argument("page_test DATA [--manifest TSV | --verify-hd DIR | --verify-default | --tablet-pictures DIR]");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) return 2;
     client::SDLGuard guard;
+    if (tablets) {
+        tablet_pictures(argv[1], argv[3]);
+        return 0;
+    }
     if (verify) {
         CHECK(*argv[3]);
         exercise(argv[1], 3, nullptr, argv[3]);

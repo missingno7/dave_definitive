@@ -20,8 +20,11 @@ public:
 
     void load(const std::filesystem::path& path) {
         const auto stored = def::read_text_file(path, 4096);
-        if (stored.status == def::TextReadStatus::Loaded && !layout_.restore(stored.text))
-            SDL_Log("Ignoring invalid touch layout");
+        if (stored.status == def::TextReadStatus::Loaded) {
+            customized_ = layout_.restore(stored.text);
+            if (!customized_)
+                SDL_Log("Ignoring invalid touch layout");
+        }
     }
 
     bool save(const std::filesystem::path& path) const {
@@ -34,13 +37,30 @@ public:
         editor_.safe_area(area);
     }
 
+    void project(def::Box area, def::Box safe, def::Box picture) {
+        project(area);
+        if (editing() || customized_ || (safe == safe_ && picture == picture_))
+            return;
+        if (side_layout_)
+            input_.cancel_pointers();
+        safe_ = safe;
+        picture_ = picture;
+        side_layout_ = side_controls(safe, picture);
+        if (side_layout_)
+            input_.cancel_pointers();
+    }
+
+    def::Box bounds(std::size_t control) const { return play_layout().screen(control); }
+
     void pointer(const def::sdl::Pointer& event, bool menu) {
         seen_ |= event.finger;
         if (layout_.editing()) {
             if (event.phase == def::sdl::Phase::down)
                 editor_pointer_ = event.id;
-            if (editor_.pointer(layout_, event))
+            if (editor_.pointer(layout_, event)) {
+                customized_ = true;
                 save_requested_ = true;
+            }
             if (event.phase == def::sdl::Phase::up || event.phase == def::sdl::Phase::cancel)
                 editor_pointer_.reset();
             return;
@@ -51,7 +71,10 @@ public:
             return;
         const int radius = std::max(48, std::min(ui_area_.w, ui_area_.h) / 8);
         const def::sdl::FloatingStick floating{0, {ui_area_.x, ui_area_.y, ui_area_.w * 3 / 5, ui_area_.h}, radius};
-        input_.pointer(event, layout_, controls, floating);
+        if (use_side_controls())
+            input_.pointer(event, *side_layout_, controls);
+        else
+            input_.pointer(event, layout_, controls, floating);
         if (input_.pressed(Action::menu)) {
             menu_requested_ = true;
             input_.clear();
@@ -93,7 +116,7 @@ public:
                 input_.held(Action::down),
             input_.held(Action::up), input_.held(Action::jetpack), input_.held(Action::fire),
             input_.held(Action::menu)};
-        editor_.draw(ui, layout_, labels, held, input_.floating_stick(), true);
+        editor_.draw(ui, play_layout(), labels, held, input_.floating_stick(), !use_side_controls());
     }
 
     void apply(frame_input& sample) {
@@ -111,6 +134,36 @@ public:
     }
 
 private:
+    static std::optional<def::TouchLayout> side_controls(def::Box safe, def::Box picture) {
+        const int right = safe.x + safe.w;
+        const int bottom = safe.y + safe.h;
+        const int left_margin = picture.x - safe.x;
+        const int right_margin = right - picture.x - picture.w;
+        const int padding = std::max(2, safe.h / 100);
+        const int button = std::min({safe.h / 6, left_margin - 2 * padding, right_margin - 2 * padding});
+        if (button <= 0 || button < safe.h / 12)
+            return {};
+        const int pad = std::min(safe.h / 4, left_margin - 2 * padding);
+        const int left_x = safe.x + padding;
+        const int right_x = right - padding - button;
+        const int pad_y = bottom - padding - pad;
+        const int lowest = bottom - padding - button;
+        // The left thumb walks, so jumping belongs to the right one. Up is the lowest button there.
+        const bool two_columns = right_margin >= 2 * button + 3 * padding;
+        const def::Box jump{right_x, lowest, button, button};
+        const def::Box fire = two_columns ? def::Box{right_x - button - padding, lowest, button, button}
+                                          : def::Box{right_x, lowest - button - padding, button, button};
+        const def::Box jetpack = two_columns
+            ? def::Box{right_x, lowest - button - padding, button, button}
+            : def::Box{right_x, lowest - 2 * (button + padding), button, button};
+        return def::TouchLayout(safe, {{left_x, pad_y, pad, pad}, jump, jetpack, fire,
+                                      {right_x, safe.y + padding, button, button}});
+    }
+
+    bool use_side_controls() const { return side_layout_ && !customized_ && !editing(); }
+    def::TouchLayout& play_layout() { return use_side_controls() ? *side_layout_ : layout_; }
+    const def::TouchLayout& play_layout() const { return use_side_controls() ? *side_layout_ : layout_; }
+
     static constexpr std::array<def::sdl::ActionBinding, count> bindings{{
         {"Left", SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_INVALID},
         {"Right", SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_INVALID},
@@ -127,10 +180,12 @@ private:
     }};
     Input input_;
     def::TouchLayout layout_;
+    std::optional<def::TouchLayout> side_layout_;
     def::sdl::TouchEditor editor_{0};
     def::Box ui_area_{0, 0, 1, 1};
+    def::Box safe_{}, picture_{};
     std::optional<Uint64> editor_pointer_;
-    bool seen_{}, menu_requested_{}, save_requested_{};
+    bool seen_{}, customized_{}, menu_requested_{}, save_requested_{};
 };
 
 } // namespace client

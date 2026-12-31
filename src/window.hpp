@@ -342,7 +342,8 @@ struct Window {
                     initials.pointer(initials_box(), p->x, p->y);
                 return;
             }
-            touch.project(ui.output());
+            const auto area = ui.output();
+            touch.project(area, ui.safe(), def::fit_frame(area, 320, 240, 1.0, frame_scale));
             const bool editor_consumed = touch.editing();
             touch.pointer(*p, menu);
             if (menu && !editor_consumed && !touch.editing() && p->phase == def::sdl::Phase::down) {
@@ -568,13 +569,13 @@ struct Window {
         auto area = ui.output();
         if (area.w <= 0 || area.h <= 0)
             return;
-        draw_picture(area);
+        const auto picture_area = draw_picture(area);
         if (menu)
             options();
         if (!menu && entering_initials()) {
             if (initials.visible()) initials.draw(ui, initials_box());
         } else if (touch.visible() && (!menu || touch.editing())) {
-            touch.project(area);
+            touch.project(area, ui.safe(), picture_area);
             touch.draw(ui);
         }
         if (stats.overlay)

@@ -4,6 +4,7 @@
   "cmake_version": "project\\(\\s*dave_definitive\\s+VERSION\\s+(\\d+\\.\\d+\\.\\d+)",
   "notices": ["LICENSE"],
   "private_files": ["DSCORES.DAV", "dave.cfg"],
+  "licence": {"terms": "MIT for the integration and tooling. Reconstruction and artwork have separate terms stated in LICENSE.", "notice": "LICENSE"},
   "android": {
     "debug_only": true,
     "immersive": true,
@@ -31,19 +32,13 @@
     "sha256": true,
     "exe": "dave_definitive.exe",
     "ttf": true,
-    "runtime_licenses": [
-      "harfbuzz/COPYING",
-      "gcc-libs/COPYING.RUNTIME",
-      "gcc-libs/COPYING3",
-      "crt/COPYING.MinGW-w64-runtime.txt"
-    ],
     "binaries": {"dave_definitive.exe": "dave_definitive.exe"},
     "staged_files": {
       "LICENSE": "LICENSE",
       "README.txt": "packaging/README.txt",
       "gamedata/README.txt": "packaging/gamedata/README.txt"
     },
-    "authored_pack": {"game": "dave", "launcher": "art/Dave HD.cmd", "prefix": "hd"},
+    "authored_pack": {"game": "dave", "launcher": "art/Dave HD.cmd", "prefix": "hd", "terms": "Copyright retained. No separate artwork licence is granted in LICENSE."},
     "smoke": ["--data-dir", "{data}", "--frames", "120"]
   }
 }
