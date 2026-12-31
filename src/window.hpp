@@ -24,9 +24,6 @@
 #include <definitive/sound_settings.hpp>
 
 namespace client {
-struct SDLGuard {
-    ~SDLGuard() { SDL_Quit(); }
-};
 inline uint32_t seconds_today() {
     auto t = std::time(nullptr);
     auto local = std::localtime(&t);
@@ -139,13 +136,7 @@ struct Window {
                                             audio.available());
         if (!pack_dirs.empty()) {
             faithful_art = std::make_unique<def::PackCatalog>(dave_pack(*session, true));
-            for (const auto& path : pack_dirs) {
-                pack_layers.push_back(def::load_pack(*faithful_art, path, def::sdl::read_pack_png));
-                for (const auto& check : pack_layers.back().checks)
-                    if (check.status == def::PackStatus::unknown || check.status == def::PackStatus::invalid)
-                        SDL_Log("Pack item %s: %s", check.name.c_str(),
-                                check.detail.empty() ? "unknown name" : check.detail.c_str());
-            }
+            def::sdl::append_pack_layers(pack_layers, *faithful_art, pack_dirs, "unknown name");
             constexpr std::string_view prefixes[]{"cga/", "ega/", "vga/"};
             for (const auto& [id, item] : faithful_art->items()) {
                 if (!def::pack_replacement(pack_layers, id))

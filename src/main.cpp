@@ -83,27 +83,19 @@ int main(int argc, char** argv) {
         if (opt.video)
             cfg.video_mode = int16_t(opt.video);
         auto game = std::make_unique<Session>(opt.data, cfg, opt.data / "DSCORES.DAV", false);
-        if (unsigned(!opt.export_pack_dir.empty()) + !opt.check_pack_dir.empty() + !test_pack_dir.empty() > 1)
-            throw std::runtime_error("Choose one pack command");
-        if (!test_pack_dir.empty()) {
-            def::export_test_packs(dave_pack(*game, true), test_pack_dir);
-            return 0;
-        }
-        if (!opt.export_pack_dir.empty()) {
+        if (const auto command = def::select_pack_command(opt.export_pack_dir, opt.check_pack_dir, test_pack_dir)) {
             const auto catalog = dave_pack(*game, true);
-            def::export_pack(catalog, opt.export_pack_dir, dave_pack_previews(opt.data, catalog));
-            std::printf("Exported %zu items. Keep this folder private.\n", catalog.items().size());
-            return 0;
-        }
+            if (command->kind == def::PackCommand::export_art) {
+                const auto code = def::run_pack_command(*command, catalog, {}, dave_pack_previews(opt.data, catalog));
+                std::printf("Exported %zu items. Keep this folder private.\n", catalog.items().size());
+                return code;
+            }
 #ifdef DAVE_SDL
-        if (!opt.check_pack_dir.empty()) {
-            const auto layer = def::load_pack(dave_pack(*game, true), opt.check_pack_dir, def::sdl::read_pack_png);
-            def::report_pack(std::cout, layer);
-            return std::ranges::any_of(layer.checks, [](const auto& entry) {
-                return entry.status == def::PackStatus::unknown || entry.status == def::PackStatus::invalid;
-            }) ? 2 : 0;
-        }
+            return def::run_pack_command(*command, catalog, def::sdl::read_pack_png);
+#else
+            return def::run_pack_command(*command, catalog);
 #endif
+        }
         frame_input in{};
         in.dir = DIR_NONE;
         if (opt.frames == UINT64_MAX)

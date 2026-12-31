@@ -47,7 +47,7 @@ void check_scene(client::Window& window, std::uint64_t& replacements) {
     window.scene.publish(s);
     window.render_level({0, 0, 320, 200});
     SDL_Rect rect{0, 0, 320, 200};
-    def::sdl::SurfacePtr frame(SDL_RenderReadPixels(window.display.renderer(), &rect), SDL_DestroySurface);
+    const auto frame = def::sdl::read_pixels(window.display.renderer(), &rect);
     if (!frame || !SDL_ConvertPixels(320, 200, frame->format, frame->pixels, frame->pitch,
                                      SDL_PIXELFORMAT_RGBA32, window.rgba.data(), 320 * 4))
         throw std::runtime_error(SDL_GetError());
@@ -100,8 +100,7 @@ int main(int argc, char** argv) try {
         if (const auto* probe = std::getenv("DEF_PACK_PROBE")) opt.pack_dirs = {probe};
     }
     opt.frames = UINT32_MAX;
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) throw std::runtime_error(SDL_GetError());
-    client::SDLGuard guard;
+    def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO};
     client::Window window(opt);
     window.hd = false;
     std::uint64_t replacements = 0;

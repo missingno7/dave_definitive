@@ -10,7 +10,7 @@ std::vector<def::Color> render(client::Window& window) {
     constexpr int width = 320, height = 240;
     window.draw_picture({0, 0, width, height});
     const SDL_Rect bounds{0, 0, width, height};
-    def::sdl::SurfacePtr frame(SDL_RenderReadPixels(window.display.renderer(), &bounds), SDL_DestroySurface);
+    const auto frame = def::sdl::read_pixels(window.display.renderer(), &bounds);
     std::vector<def::Color> pixels(width * height);
     CHECK(frame && frame->w == width && frame->h == height);
     CHECK(SDL_ConvertPixels(width, height, frame->format, frame->pixels, frame->pitch, SDL_PIXELFORMAT_RGBA32,
@@ -33,8 +33,7 @@ void compare(class Session& base, class Session& layered, std::span<const int16_
 
 int main(int argc, char** argv) try {
     CHECK(argc == 2);
-    CHECK(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO));
-    client::SDLGuard guard;
+    def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO};
     const auto work = fs::current_path() /
         ("named-pack-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(work));

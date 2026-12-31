@@ -77,7 +77,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             w.render_level({0, 0, 320, 200}, &parts);
             CHECK(!parts.empty());
         }
-        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), &rect), SDL_DestroySurface);
+        const auto frame = def::sdl::read_pixels(w.display.renderer(), &rect);
         CHECK(frame && frame->w == rect.w && frame->h == rect.h);
         CHECK(SDL_ConvertPixels(frame->w, frame->h, frame->format, frame->pixels, frame->pitch,
                                 SDL_PIXELFORMAT_RGBA32, pixels.data(), frame->w * 4));
@@ -137,7 +137,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             }
         }
         if (!real_pack && std::string_view(label) == "start") {
-            def::sdl::SurfacePtr marker(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+            const auto marker = def::sdl::read_pixels(w.display.renderer());
             def::Color c{};
             CHECK(marker && SDL_ReadSurfacePixel(marker.get(), 0, 12, &c.r, &c.g, &c.b, &c.a));
             CHECK((c == def::Color{23, 57, 91, 255}));
@@ -460,7 +460,7 @@ void tablet_pictures(const fs::path& data, const fs::path& output) {
         const auto capture = [&](std::string_view pose, bool flying) {
             w.draw_picture(area);
             w.touch.draw(w.ui, flying);
-            def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+            const auto frame = def::sdl::read_pixels(w.display.renderer());
             CHECK(frame && frame->w == width && frame->h == height);
             const auto filename = output / ("dave-" + std::to_string(width) + "x" + std::to_string(height) + "-" +
                                             std::string(pose) + ".png");
@@ -507,8 +507,7 @@ int main(int argc, char** argv) try {
     const bool tablets = argc == 4 && std::string_view(argv[2]) == "--tablet-pictures";
     if (argc != 2 && !verify && !verify_default && !tablets && !(argc == 4 && std::string_view(argv[2]) == "--manifest"))
         throw std::invalid_argument("page_test DATA [--manifest TSV | --verify-hd DIR | --verify-default | --tablet-pictures DIR]");
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) return 2;
-    client::SDLGuard guard;
+    def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO};
     if (tablets) {
         tablet_pictures(argv[1], argv[3]);
         return 0;

@@ -32,9 +32,9 @@ static void paint_explosion(def::PackItem& item) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 || !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))
+    if (argc != 2)
         return 2;
-    client::SDLGuard guard;
+    def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD};
     Options opt;
     opt.data = argv[1];
     opt.frames = 300;
@@ -302,7 +302,7 @@ int main(int argc, char** argv) {
     w.hd = true;
     w.render_level({0, 0, 320, 200});
     auto pixel = [&](int x, int y) {
-        def::sdl::SurfacePtr frame(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+        const auto frame = def::sdl::read_pixels(w.display.renderer());
         CHECK(frame);
         Uint8 r{}, g{}, b{}, a{};
         CHECK(SDL_ReadSurfacePixel(frame.get(), x, y, &r, &g, &b, &a));
@@ -372,7 +372,7 @@ int main(int argc, char** argv) {
     CHECK(std::equal(original_indices.begin(), original_indices.end(), w.session->screen.pixels));
     auto marker_visible = [&] {
         w.render_level({0, 0, 320, 200});
-        def::sdl::SurfacePtr image(SDL_RenderReadPixels(w.display.renderer(), nullptr), SDL_DestroySurface);
+        const auto image = def::sdl::read_pixels(w.display.renderer());
         CHECK(image);
         int count = 0;
         for (int y = 0; y < 200; y++)

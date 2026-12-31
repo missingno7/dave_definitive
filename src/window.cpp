@@ -1,8 +1,6 @@
 #include "window.hpp"
 int play(const Options& opt) {
-    if (!SDL_Init(SDL_INIT_VIDEO))
-        throw std::runtime_error(SDL_GetError());
-    client::SDLGuard guard;
+    def::sdl::Runtime runtime{SDL_INIT_VIDEO};
     SDL_InitSubSystem(SDL_INIT_AUDIO);
     def::sdl::init_gamepads();
     client::Window w(opt);
