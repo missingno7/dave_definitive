@@ -94,7 +94,10 @@ public:
     bool bind(std::size_t i, std::size_t, SDL_Scancode code) {
         const auto scan = keyboard_scan(code);
         if (!scan) return false;
-        settings_bind_key(native_, int(i), scan);
+        auto& keys = native_->keys;
+        const auto displaced = keys[i];
+        std::ranges::replace(keys, scan, displaced);
+        keys[i] = scan;
         return true;
     }
     bool unbind_key(std::size_t i, std::size_t) {
@@ -109,15 +112,12 @@ public:
         if (rows.size() != count) return false;
         std::array<ActionBinding, count> pad;
         std::ranges::copy(rows, pad.begin());
-        const auto stock = defaults().native;
-        auto loaded = stock;
+        auto loaded = defaults().native;
         for (std::size_t i = 0; i < count; ++i) {
             if (i < BIND_COUNT) {
                 const auto code = pad[i].key;
                 const auto scan = keyboard_scan(code);
-                // Replay edits, so a saved alias also displaces its default owner.
-                if ((scan || code == no_key) && scan != stock.keys[i])
-                    settings_bind_key(&loaded, int(i), scan);
+                if (scan || code == no_key) loaded.keys[i] = scan;
             }
             pad[i].key = pad[i].alternate = no_key;
         }

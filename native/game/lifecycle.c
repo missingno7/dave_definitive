@@ -24,19 +24,6 @@ void settings_default(struct settings *set)
     set->available[1][0] = set->available[1][1] = set->available[2][0] = 1;
 }
 
-int settings_bind_key(struct settings *set, int action, uint8_t scan)
-{
-    const uint8_t previous = set->keys[action];
-    set->keys[action] = scan;
-    for (int i = 0; scan && i < (int)sizeof set->keys; ++i) {
-        if (i != action && set->keys[i] == scan) {
-            set->keys[i] = previous;
-            return i;
-        }
-    }
-    return -1;
-}
-
 void game_init(struct game *g, const struct resources *r, const uint8_t *image,
                struct frame_output *out)
 {
@@ -226,18 +213,12 @@ static void configure_control(struct game *g, const struct world_io *io, struct 
             while ((s->key = io->player(io->ctx, sequence_time(out)).held_scan) == 0) { SEQ_IDLE(2); }
             sequence_flush(io, out);
             out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_14, 0, 0, 0);
-            const int swapped = settings_bind_key(set, s->n, (uint8_t)s->key);
+            set->keys[s->n] = (uint8_t)s->key;
             out->settings_changed = 1;
             out_draw(out, DRAW_TEXT_CURSOR, 22, s->n + 7, -1, 0);
             out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_15, 0, 0, 0);
             out_draw(out, DRAW_TEXT_CURSOR, 22, -1, -1, 0);
             out_draw(out, DRAW_KEY_NAME, s->key, 0, 0, 0);
-            if (swapped >= 0) {
-                out_draw(out, DRAW_TEXT_CURSOR, 22, swapped + 7, -1, 0);
-                out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_15, 0, 0, 0);
-                out_draw(out, DRAW_TEXT_CURSOR, 22, -1, -1, 0);
-                out_draw(out, DRAW_KEY_NAME, set->keys[swapped], 0, 0, 0);
-            }
             s->key = '0';
         } while (s->key >= '0' && s->key <= '9');
     } else if (g->seq.panel.k == 1) {

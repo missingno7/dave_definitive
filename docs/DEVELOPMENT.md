@@ -13,7 +13,7 @@ For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `game_da
 
 Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 opens the classic control panel, F9 pauses and Esc opens the game's quit prompt. F10 opens Pause. F12 opens Picture settings directly. Both pause game time. F11 and Alt+Enter toggle fullscreen in play and in the system menu. The system menu edits the same original keyboard and speaker values as F2. Use F2 to switch the original video adapter.
 
-Use the D-pad for directions, south for Up, west for Ctrl, east for Alt, north for Enter and Start for the system menu by default. The Gamepad page also accepts triggers. Both keyboard setup screens swap bindings when two physical keys produce the same DOS scan.
+Use the D-pad for directions, south for Up, west for Ctrl, east for Alt, north for Enter and Start for the system menu by default. The Gamepad page also accepts triggers. The system Keys page swaps bindings that use the same DOS scan. The classic F2 panel allows shared keys, which are kept on restart.
 
 On touchscreens, tap the title to start, drag the stick to steer and tap Jump to jump. Turning touch controls off leaves the original picture prompts, initials grid and Menu usable. Tap help to advance, the original Pause prompt to resume, or a quit or restart prompt to dismiss it. The original binding prompt still asks for a key. Use Touch layout or F2 inside the system menu to edit the controls.
 

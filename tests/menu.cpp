@@ -119,7 +119,10 @@ void classic_panel(Window& w, const fs::path& file) {
     move.key.down = false;
     w.event(move);
     CHECK(w.session->config.keys[BIND_E] == keyboard_scan(SDL_SCANCODE_RIGHT));
-    CHECK(w.session->config.keys[BIND_W] == keyboard_scan(SDL_SCANCODE_LEFT));
+    CHECK(w.session->config.keys[BIND_W] == keyboard_scan(SDL_SCANCODE_RIGHT));
+    const auto& out = w.session->out;
+    CHECK(out.settings_changed);
+    CHECK(std::ranges::count(std::span(out.draws, out.n_draws), DRAW_KEY_NAME, &draw_cmd::op) == 1);
     key(w, SDL_SCANCODE_ESCAPE);
     for (int i = 0; i < 30; ++i) w.advance();
     key(w, SDL_SCANCODE_AC_BACK);
@@ -128,8 +131,7 @@ void classic_panel(Window& w, const fs::path& file) {
     CHECK(!w.session->state.seq.panel.pc);
     Window after(w.opt, std::nullopt, file);
     CHECK(after.session->config.video_mode == 2 && after.session->screen.mode == DATA_MODE_EGA);
-    CHECK(after.session->config.keys[BIND_E] == keyboard_scan(SDL_SCANCODE_RIGHT));
-    CHECK(after.session->config.keys[BIND_W] == keyboard_scan(SDL_SCANCODE_LEFT));
+    CHECK(std::ranges::equal(after.session->config.keys, w.session->config.keys));
 }
 } // namespace
 
@@ -189,8 +191,10 @@ int main(int argc, char** argv) try {
         const auto collision_file = work / "duplicate.json";
         const auto duplicate = R"({"bindings":{"right":{"key":)" + std::to_string(SDL_SCANCODE_KP_4) + "}}}";
         CHECK(def::write_text_file_atomic(collision_file, duplicate).status == def::TextWriteStatus::Written);
-        Window repaired(bare, std::nullopt, collision_file);
-        swap_arrows(repaired);
+        Window shared(bare, std::nullopt, collision_file);
+        auto expected = client::defaults().native;
+        expected.keys[BIND_E] = expected.keys[BIND_W];
+        CHECK(std::ranges::equal(shared.session->config.keys, expected.keys));
     }
     Window w(opt, std::nullopt, file);
     w.display.set_vsync(false);
