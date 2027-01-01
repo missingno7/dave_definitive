@@ -26,11 +26,12 @@ struct anim_tile {
     int16_t cur;      /* current tile id */
     int16_t col;      /* level column (0..99) */
     int16_t row;      /* level row (0..9) */
-    int16_t count;    /* frames in the animation; a record with count <= 0 ends the list */
+    int16_t count;    /* frames in the animation */
 };
 
 struct anim_state {
     struct anim_tile tiles[ANIM_MAX_TILES];
+    unsigned size;
     int16_t tick_divider;     /* counts down from ANIM_TICKS_PER_FRAME */
 };
 

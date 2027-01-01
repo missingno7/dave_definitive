@@ -89,15 +89,6 @@ struct data_soundbank {
  * CONFIG.C, HARDWARE.C and the semantic inventory. */
 struct data_constants {
     int16_t g_jump_dy[47];
-    uint8_t g_level_flags[10];
-    int16_t g_level_start_x[10];
-    int16_t g_level_start_y[10];
-    int16_t g_monster_width[8];
-    int16_t g_monster_height[8];
-    int16_t g_warp_target_level_plus1[10];
-    int16_t g_warp_tube_tile[10];
-    int16_t g_warp_start_scroll_x[10];
-    int16_t g_warp_start_x[10];
     int16_t g_spr_warp_left[3];
     int16_t g_spr_warp_right[3];
     int16_t g_spr_shot_b1[3];
@@ -116,10 +107,7 @@ struct data_constants {
     int16_t g_mask_dave_front[3];
     int16_t g_spr_meter_label[3];
     int16_t g_spr_meter_bar[3];
-    int16_t g_animated_tile_ids[4];
-    int16_t g_animated_tile_frames[4];
     int16_t g_sprite_sets[13][3][4];
-    int16_t g_level_monster_init[10][10][4];
     int8_t redraw_screen_logo_image[7][10];
     int8_t level_complete_msg_image[3][35];
     uint8_t init_game_once_default_scores_image[5][9];

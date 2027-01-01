@@ -61,7 +61,7 @@ static void collect(struct game *g, int k, int16_t tile, int32_t offset,
             g->inv.got_trophy = 1;
             out_sound_at(out, 7, origin);
             /* the trophy stops glittering: its animated-tile entries go inactive */
-            for (int i = 0; i < ANIM_MAX_TILES && g->anim.tiles[i].count > 0; i++)
+            for (unsigned i = 0; i < g->anim.size; i++)
                 if (g->anim.tiles[i].first == TILE_TROPHY)
                     g->anim.tiles[i].active = 0;
             out_draw(out, DRAW_XOR_SPRITE, 0x48, 0xB8, SPRITE_STATUS, STATUS_TROPHY);

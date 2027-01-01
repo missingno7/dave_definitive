@@ -35,6 +35,11 @@ enum {
 #define EXPLOSION_COUNT 6
 #define SCORE_ENTRIES 5
 
+static inline int valid_level(int index)
+{
+    return index >= 0 && index < LEVEL_COUNT;
+}
+
 struct player {
     int16_t  x, y;           /* g_player_x, g_player_y: view pixels; y wraps as 8 bits in jumps (U-G2) */
     uint16_t state;          /* g_dave_state: DAVE_* bits */
@@ -175,12 +180,12 @@ struct game {
 /* The live map of the current level (D8). */
 static inline int8_t (*level_live_map(struct game *g))[LEVEL_COLS]
 {
-    return g->level.index >= 0 && g->level.index < LEVEL_COUNT
+    return valid_level(g->level.index)
         ? g->level_maps[g->level.index] : g->stray_map;
 }
 static inline const int8_t (*level_live_map_c(const struct game *g))[LEVEL_COLS]
 {
-    return g->level.index >= 0 && g->level.index < LEVEL_COUNT
+    return valid_level(g->level.index)
         ? g->level_maps[g->level.index] : g->stray_map;
 }
 

@@ -191,8 +191,7 @@ def::PackCatalog dave_pack(const Session& s, bool include_sounds) {
             title_frames.frames.push_back({1, {{PageArt::key(Page::Title, mode, id)}}});
         }
         title.looks.emplace(look(mode), def::CatalogLook{prefix + "title", std::move(title_frames)});
-        for (unsigned i = 0; i < std::size(c.g_animated_tile_ids); ++i) {
-            const auto first = c.g_animated_tile_ids[i], count = c.g_animated_tile_frames[i];
+        for (const auto& [first, count] : s.rules().tile_cycles) {
             auto& animated = catalog.objects[tile_object(first)];
             animated.name = std::string(tiles[first].substr(0, tiles[first].find_last_of('/')));
             def::CatalogClip sequence;
@@ -256,14 +255,13 @@ void dave_pack_views(def::PackCatalog& catalog, const fs::path& data) {
                             session.apply_picture();
                         }
                     } else {
-                        Assets originals(data);
                         auto& g = session.state;
                         frame_input input{};
                         g.seq = {};
                         init_game_state(&g, &session.out);
                         g.mode = MODE_PLAY;
                         g.level.index = level;
-                        load_level(&g, &originals.data.game, &session.out);
+                        load_level(&g, &session.rules(), &session.out);
                         redraw_screen(&g, &input, &session.out);
                         session.apply_picture();
                     }

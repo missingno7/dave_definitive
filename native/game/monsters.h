@@ -28,9 +28,8 @@
  * - The shot starts 16 px left of the monster when it is right of Dave
  *   (x > dave.x), else at x + width, at y + height / 2 - 2 (int division);
  *   width/height are g_monster_width/height[level - 2] (levels 3..10). For
- *   level indices 0, 1 and -1 the original reads the neighbouring constant
- *   tables; monster_size_window keeps those words so the lookup stays
- *   exact (no corpus level has an active monster there).
+ *   level indices 0, 1 and -1 the loader preserves the words the original
+ *   size lookup reads from neighboring tables.
  * - spawn_object refuses a start inside a solid tile; the fire countdown
  *   has been reloaded regardless.
  */

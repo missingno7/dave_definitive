@@ -65,9 +65,7 @@ void observe_dave_catalog(def::CatalogAudit& audit, const Session& s, const Game
             obj.animation->cycles = (e.frame + .5) / 4.;
         } else {
             const auto tile = std::uint16_t(obj.asset);
-            const auto& c = *p.constants;
-            for (unsigned i = 0; i < std::size(c.g_animated_tile_ids); ++i) {
-                const auto first = c.g_animated_tile_ids[i], count = c.g_animated_tile_frames[i];
+            for (const auto& [first, count] : s.rules().tile_cycles) {
                 if (tile < first || tile >= first + count) continue;
                 instances.push_back({obj.id, tile_object(first), look(p.mode)});
                 obj.animation = def::AnimationPhase{look(p.mode), (tile - first + .5) / count};

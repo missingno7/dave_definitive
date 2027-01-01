@@ -238,7 +238,6 @@ static int prev_dir_is_right(const struct player *d)
 /* `signed char >> 6`: arithmetic shift written out (floor division). */
 static int16_t shift_right_6(int b) { return (int16_t)(b >= 0 ? b / 64 : -((-b + 63) / 64)); }
 
-/* Compatibility classification; the resumable original handler is game_handle_menu. */
 void player_process_input(struct game *g, const struct resources *r,
                                        const struct frame_input *in, struct frame_output *out)
 {
@@ -888,6 +887,30 @@ void player_update_jetpack(struct game *g, struct frame_output *out)
     }
 }
 
+void player_reset_position(struct game *g, const struct resources *r, struct frame_output *out)
+{
+    /* Starting pose and position for each level, also used after a death. */
+    static const struct player_start starts[LEVEL_COUNT] = {
+        {DAVE_ALIVE | DAVE_WALK, 32, 144}, {DAVE_ALIVE | DAVE_WALK, 16, 144},
+        {DAVE_ALIVE | DAVE_WALK, 32, 96},  {DAVE_ALIVE | DAVE_FALL, 16, 96},
+        {DAVE_ALIVE | DAVE_WALK, 32, 144}, {DAVE_ALIVE | DAVE_WALK, 32, 144},
+        {DAVE_ALIVE | DAVE_FALL, 16, 48},  {DAVE_ALIVE | DAVE_WALK, 32, 144},
+        {DAVE_ALIVE | DAVE_FALL, 96, 32},  {DAVE_ALIVE | DAVE_WALK, 32, 144}
+    };
+    const int level = g->level.index;
+    const struct player_start *start = valid_level(level) ? &starts[level] : &r->invalid_warp_start;
+    struct player *d = &g->dave;
+    d->state = start->state;
+    d->x = start->x;
+    d->y = start->y;
+    d->move_throttle = 3;
+    d->anim_delay = 2;
+    dave_set_pose(g, POSE_FRONT, 0, out);
+    d->anim_frame = 0;
+    d->input_dir = DIR_NONE;
+    d->facing = DIR_RIGHT;
+}
+
 /* ---- handle_death -------------------------------------------------------- */
 
 void player_handle_death(struct game *g, const struct resources *r,
@@ -928,15 +951,11 @@ void player_handle_death(struct game *g, const struct resources *r,
         if (g->monsters[i].active == 1)
             g->monsters[i].x = (int16_t)(g->monsters[i].x + g->level.scroll_x * 16);
     g->level.scroll_x = 0;
-    level_start_position(g->level.index, &d->state, &d->x, &d->y);   /* as load_level */
-    d->move_throttle = 3;
-    d->anim_delay = 2;
-    dave_set_pose(g, POSE_FRONT, 0, out);
-    d->anim_frame = 0;
-    d->input_dir = DIR_NONE;
-    d->facing = DIR_RIGHT;
+    player_reset_position(g, r, out);
     if (g->level.in_warp_zone == 1) {
-        warp_start_position(g->level.warp_return, &g->level.scroll_x, &d->x);
+        const struct warp_entrance *warp = &rules_for_level(r, g->level.warp_return)->warp;
+        g->level.scroll_x = warp->scroll;
+        d->x = warp->x;
         d->y = 0x10;
         d->state = DAVE_ALIVE | DAVE_FALL;
         for (int i = 0; i < MONSTER_COUNT; i++)

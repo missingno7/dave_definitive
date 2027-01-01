@@ -62,12 +62,6 @@ void draw_inventory(const struct game *g, struct frame_output *out);
 /* ---- levels ---- */
 
 void init_game_state(struct game *g, struct frame_output *out);
-/* g_level_flags / g_level_start_x / g_level_start_y [level]: Dave's state and
- * position at the start of a level (load_level, handle_death), level -1 incl. */
-void level_start_position(int16_t level, uint16_t *state, int16_t *x, int16_t *y);
-/* g_warp_start_scroll_x / g_warp_start_x [level]: where the warp zone entered
- * from `level` starts Dave (check_warp_transition, handle_death). */
-void warp_start_position(int16_t level, int16_t *scroll_x, int16_t *x);
 /* *(char far *)(g_demo_data + pos): a signed byte of the demo bank
  * (attract_mode, process_input); see attract.c for out-of-bank reads. */
 int8_t demo_byte(const struct resources *r, int32_t pos);
@@ -92,10 +86,5 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
                            struct frame_output *out);
 void attract_mode(struct game *g, const struct resources *r, struct frame_input *input,
                   struct frame_output *out);
-
-/* ---- constant tables (game_constant, DAVE.C initialised data) ---- */
-
-extern const int16_t monster_width[8];   /* g_monster_width, indexed level - 2 */
-extern const int16_t monster_height[8];  /* g_monster_height */
 
 #endif

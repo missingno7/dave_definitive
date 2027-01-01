@@ -101,6 +101,25 @@ static void test_flat_tile_probes(void) {
     CHECK(!player_ladder_at(&game, &resources, 0, 16));
 }
 
+static void test_animation_capacity_and_reload(void) {
+    reset_game();
+    resources.tile_cycles[0] = (struct tile_cycle){7, 4};
+    memset(game.level_maps[0], 7, sizeof game.level_maps[0]);
+    load_level(&game, &resources, &output);
+    CHECK(game.anim.size == ANIM_MAX_TILES);
+    CHECK(game.anim.tiles[0].row == 0 && game.anim.tiles[0].col == 0);
+    CHECK(game.anim.tiles[ANIM_MAX_TILES - 1].row == (ANIM_MAX_TILES - 1) / LEVEL_COLS);
+    CHECK(game.anim.tiles[ANIM_MAX_TILES - 1].col == (ANIM_MAX_TILES - 1) % LEVEL_COLS);
+
+    memset(game.level_maps[0], 0, sizeof game.level_maps[0]);
+    load_level(&game, &resources, &output);
+    CHECK(game.anim.size == 0);
+    game.anim.tick_divider = 1;
+    output.n_draws = 0;
+    anim_step(&game.anim, 0, &output);
+    CHECK(output.n_draws == 0);
+}
+
 static void test_long_scroll_script(void) {
     reset_game();
     game.dave.x = 0x11a;
@@ -204,6 +223,7 @@ int main(void) {
     test_normal_tick_order();
     test_ladder_input();
     test_flat_tile_probes();
+    test_animation_capacity_and_reload();
     test_long_scroll_script();
     test_scroll_limits();
     test_zero_retrace_quit();

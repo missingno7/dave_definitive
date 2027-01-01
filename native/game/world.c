@@ -24,27 +24,11 @@
 #define DAVE_H 16
 #define COLLISION_SOUND 8
 
-const int16_t monster_width[8] = {28, 21, 22, 22, 14, 12, 16, 14};   /* levels 3..10 */
-const int16_t monster_height[8] = {15, 18, 22, 20, 5, 8, 15, 16};
-
-/* g_monster_width/height[level - 2]: only levels 2..9 have monsters that
- * these tests can reach (levels 0 and 1 have none, level -1's are never
- * `active == 1`); anything else is the D4 stand-in 0. */
-static uint16_t box_w(const struct game *g)
-{
-    int k = g->level.index - 2;
-    return (uint16_t)(k >= 0 && k < 8 ? monster_width[k] : 0);
-}
-
-static uint16_t box_h(const struct game *g)
-{
-    int k = g->level.index - 2;
-    return (uint16_t)(k >= 0 && k < 8 ? monster_height[k] : 0);
-}
-
 void check_collisions(struct game *g, const struct resources *r, struct frame_output *out)
 {
-    (void)r;
+    const struct level_rules *rules = rules_for_level(r, g->level.index);
+    const uint16_t width = (uint16_t)rules->monster_width;
+    const uint16_t height = (uint16_t)rules->monster_height;
     /* 1. Dave touches a monster: both die */
     if (g->level.index >= 2 && (g->dave.state & DAVE_ALIVE)) {
         for (int i = 0; i < MONSTER_COUNT; i++) {
@@ -53,7 +37,7 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
                 continue;
             uint16_t a = (uint16_t)(m->x - g->dave.x);
             uint16_t d = (uint16_t)(m->y - g->dave.y);
-            if ((a < DAVE_W || box_w(g) > (uint16_t)-a) && (d < DAVE_H || box_h(g) > (uint16_t)-d)) {
+            if ((a < DAVE_W || width > (uint16_t)-a) && (d < DAVE_H || height > (uint16_t)-d)) {
                 g->dave.state &= 0xC0;
                 out_draw(out, DRAW_XOR_SPRITE, m->x, m->y, SPRITE_MONSTER,
                          monster_sprite_index(g->level.index, m->shown_frame));
@@ -62,7 +46,7 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
                 spawn_explosion(g, g->dave.x, (int16_t)(g->dave.y + 3), EXPLOSION_DAVE, out);
                 spawn_explosion(g, m->x, m->y, (int16_t)(i + 1), out);
                 out_sound_at(out, COLLISION_SOUND, dave_origin(g, MONSTER_VISUAL_SLOT + (unsigned)i,
-                    dave_actor_key(out->visual_mode, 24 + g->level.index), m->x + box_w(g) / 2, m->y));
+                    dave_actor_key(out->visual_mode, 24 + g->level.index), m->x + width / 2, m->y));
             }
         }
     }
@@ -75,7 +59,7 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
             struct shot *s = &g->shots[find_object(g, SHOT_OWNER_DAVE)];
             uint16_t a = (uint16_t)(s->x - m->x);
             uint16_t b = (uint16_t)(s->y - m->y);
-            if (((uint16_t)-a < 6 || box_w(g) > a) && ((uint16_t)-b < 3 || box_h(g) > b)) {
+            if (((uint16_t)-a < 6 || width > a) && ((uint16_t)-b < 3 || height > b)) {
                 out_draw(out, DRAW_XOR_SPRITE, m->x, m->y, SPRITE_MONSTER,
                          monster_sprite_index(g->level.index, m->shown_frame));
                 out_draw(out, DRAW_XOR_SPRITE, s->x, s->y, s->dir == 1 ? SPRITE_SHOT_B1 : SPRITE_SHOT_B0, 0);
@@ -83,7 +67,7 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
                 m->active = 0;
                 spawn_explosion(g, m->x, m->y, (int16_t)(i + 1), out);
                 out_sound_at(out, COLLISION_SOUND, dave_origin(g, MONSTER_VISUAL_SLOT + (unsigned)i,
-                    dave_actor_key(out->visual_mode, 24 + g->level.index), m->x + box_w(g) / 2, m->y));
+                    dave_actor_key(out->visual_mode, 24 + g->level.index), m->x + width / 2, m->y));
                 /* int multiply, sign-extended into the unsigned long score */
                 g->score += (uint32_t)(int32_t)(int16_t)((g->level.index + 1) * 100);
                 update_score(g, out);

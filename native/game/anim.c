@@ -6,7 +6,7 @@ void anim_step(struct anim_state *a, int16_t scroll_x, struct frame_output *out)
     if (--a->tick_divider != 0)
         return;
     a->tick_divider = ANIM_TICKS_PER_FRAME;
-    for (int i = 0; i < ANIM_MAX_TILES && a->tiles[i].count > 0; i++) {
+    for (unsigned i = 0; i < a->size; i++) {
         struct anim_tile *t = &a->tiles[i];
         if (!t->active)
             continue;

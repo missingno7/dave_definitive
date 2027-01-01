@@ -34,6 +34,30 @@ struct level_record {
 enum tile_collision { ATTR_FREE, ATTR_SOLID, ATTR_DEADLY, ATTR_OTHER = 4 };
 #define TILE_BYTE_COUNT 256
 
+#define ANIMATED_TILE_KINDS 4
+struct tile_cycle { int16_t first, frames; };
+
+struct monster_start {
+    int16_t active, x, y;
+    uint16_t path_pos;
+    int16_t reload;
+};
+
+struct warp_entrance {
+    int16_t target, tube_tile, scroll, x;
+};
+
+struct player_start {
+    uint16_t state;
+    int16_t x, y;
+};
+
+struct level_rules {
+    int16_t monster_width, monster_height;
+    struct monster_start monsters[MONSTER_COUNT];
+    struct warp_entrance warp;
+};
+
 /* The attract-mode demo bank (format:demo_stream, docs/data-layout.md far
  * segment 0x0B31, codec tools/demos.py): u32 count, u32 offsets[count], then
  * per demo the start level byte and the input stream. */
@@ -46,10 +70,19 @@ enum tile_collision { ATTR_FREE, ATTR_SOLID, ATTR_DEADLY, ATTR_OTHER = 4 };
 
 struct resources {
     struct level_record levels[LEVEL_COUNT];
+    struct level_rules level_rules[LEVEL_COUNT];
+    struct level_rules invalid_warp;
+    struct player_start invalid_warp_start;
+    struct tile_cycle tile_cycles[ANIMATED_TILE_KINDS];
     uint8_t collision[TILE_BYTE_COUNT];
     uint8_t climbable[TILE_BYTE_COUNT];
     uint8_t demos[DEMO_BANK_BYTES];   /* demo bank, byte image */
     uint8_t demo_overrun[DEMO_OVERRUN_BYTES];   /* the bytes after it (see above) */
 };
+
+static inline const struct level_rules *rules_for_level(const struct resources *r, int index)
+{
+    return valid_level(index) ? &r->level_rules[index] : &r->invalid_warp;
+}
 
 #endif

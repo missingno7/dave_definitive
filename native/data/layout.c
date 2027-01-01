@@ -306,15 +306,6 @@ int data_load_constants(const uint8_t *exe, size_t exe_size,
 #define RAW(field, ds, n) good = good && copy_bytes(exe, exe_size, base, (ds), &(c)->field[0], (n))
     memset(c, 0, sizeof(*c));
     I16(g_jump_dy, 0x00BAu, 47u);
-    RAW(g_level_flags, 0x0118u, 10u);
-    I16(g_level_start_x, 0x0122u, 10u);
-    I16(g_level_start_y, 0x0136u, 10u);
-    I16(g_monster_width, 0x014Au, 8u);
-    I16(g_monster_height, 0x015Au, 8u);
-    I16(g_warp_target_level_plus1, 0x016Au, 10u);
-    I16(g_warp_tube_tile, 0x017Eu, 10u);
-    I16(g_warp_start_scroll_x, 0x0192u, 10u);
-    I16(g_warp_start_x, 0x01A6u, 10u);
     I16(g_spr_warp_left, 0x01BAu, 3u);
     I16(g_spr_warp_right, 0x01C0u, 3u);
     I16(g_spr_shot_b1, 0x01C6u, 3u);
@@ -334,10 +325,7 @@ int data_load_constants(const uint8_t *exe, size_t exe_size,
     I16(g_mask_dave_front, 0x033Cu, 3u);
     I16(g_spr_meter_label, 0x0342u, 3u);
     I16(g_spr_meter_bar, 0x0348u, 3u);
-    I16(g_animated_tile_ids, 0x034Eu, 4u);
-    I16(g_animated_tile_frames, 0x0356u, 4u);
     I16(g_sprite_sets, 0x035Eu, 13u * 3u * 4u);
-    I16(g_level_monster_init, 0x0496u, 10u * 10u * 4u);
     I8(redraw_screen_logo_image, 0x07D4u, 70u);
     I8(level_complete_msg_image, 0x081Au, 105u);
     RAW(init_game_once_default_scores_image, 0x0883u, 45u);
@@ -363,6 +351,42 @@ int data_load_constants(const uint8_t *exe, size_t exe_size,
         }
     }
     return 1;
+}
+
+static int16_t signed_word_at(const uint8_t *bytes)
+{
+    const uint16_t bits = data_u16(bytes);
+    return (int16_t)(bits <= INT16_MAX ? bits : (int32_t)bits - 65536);
+}
+
+static void decode_level_rules(struct level_rules *rules, const uint8_t *data, int level)
+{
+    const int word = 2 * level;
+    /* Firing looks up sizes at level - 2. Import the original adjacent
+     * words too, for the first two levels and the invalid warp. */
+    rules->monster_width = signed_word_at(data + (0x014A + word - 4));
+    rules->monster_height = signed_word_at(data + (0x015A + word - 4));
+    if (level >= 0) {
+        rules->warp.target = (int16_t)(signed_word_at(data + (0x016A + word)) - 1);
+        rules->warp.tube_tile = signed_word_at(data + (0x017E + word));
+        rules->warp.scroll = signed_word_at(data + (0x0192 + word));
+        rules->warp.x = signed_word_at(data + (0x01A6 + word));
+    } else {
+        rules->warp.target = -1;
+    }
+
+    /* The original stores ten arrays per level. Only the first five
+     * carry spawn data. The preceding block is read by the invalid warp. */
+    enum { MONSTER_FIELD_BYTES = 2 * MONSTER_COUNT, MONSTER_BLOCK_BYTES = 10 * MONSTER_FIELD_BYTES };
+    const uint8_t *block = data + (0x0496 + level * MONSTER_BLOCK_BYTES);
+    for (int i = 0; i < MONSTER_COUNT; ++i) {
+        const uint8_t *slot = block + 2 * i;
+        rules->monsters[i] = (struct monster_start) {
+            signed_word_at(slot), signed_word_at(slot + MONSTER_FIELD_BYTES),
+            signed_word_at(slot + 2 * MONSTER_FIELD_BYTES), data_u16(slot + 3 * MONSTER_FIELD_BYTES),
+            signed_word_at(slot + 4 * MONSTER_FIELD_BYTES)
+        };
+    }
 }
 
 int data_load_game_from_image(const uint8_t *exe, size_t exe_size,
@@ -397,14 +421,26 @@ int data_load_game_from_image(const uint8_t *exe, size_t exe_size,
     const int collision_words = 0x02CC;
     const size_t base = DOS_HEADER_PARAGRAPH *
         ((size_t)data_u16(exe + 8u) + layout->dgroup_paragraph);
-    if (base > exe_size || exe_size - base < (size_t)collision_words + TILE_BYTE_COUNT) {
-        data_set_error(error, error_size, "tile property tables extend outside the unpacked image");
+    const size_t rules_end = 0x0496u + LEVEL_COUNT * 10u * MONSTER_COUNT * 2u;
+    if (base > exe_size || exe_size - base < rules_end) {
+        data_set_error(error, error_size, "level rule tables extend outside the unpacked image");
         return 0;
     }
+    const uint8_t *data = exe + base;
+    for (int level = 0; level < LEVEL_COUNT; ++level)
+        decode_level_rules(&resources->level_rules[level], data, level);
+    decode_level_rules(&resources->invalid_warp, data, -1);
+    resources->invalid_warp_start = (struct player_start) {
+        data[0x0117], signed_word_at(data + 0x0120), signed_word_at(data + 0x0134)
+    };
+    for (int i = 0; i < ANIMATED_TILE_KINDS; ++i) {
+        resources->tile_cycles[i].first = signed_word_at(data + 0x034Eu + 2 * i);
+        resources->tile_cycles[i].frames = signed_word_at(data + 0x0356u + 2 * i);
+    }
     for (int tile = -128; tile <= 127; ++tile) {
-        uint16_t attr = data_u16(exe + base + (collision_words + 2 * tile));
+        uint16_t attr = data_u16(data + (collision_words + 2 * tile));
         resources->collision[(uint8_t)tile] = attr <= ATTR_DEADLY ? (uint8_t)attr : ATTR_OTHER;
-        resources->climbable[(uint8_t)tile] = data_u16(exe + base + (climb_words + 2 * tile)) == 1;
+        resources->climbable[(uint8_t)tile] = data_u16(data + (climb_words + 2 * tile)) == 1;
     }
     return 1;
 }

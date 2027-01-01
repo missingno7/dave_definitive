@@ -35,30 +35,6 @@
 
 enum { STATUS_TROPHY = 5 };
 
-/* game_constant warp tables, per 0-based level */
-static const int16_t warp_target_level_plus1[LEVEL_COUNT] = {0, 0, 0, 0, 2, 0, 0, 6, 7, 1};
-static const int16_t warp_tube_tile[LEVEL_COUNT] = {0, 0, 0, 0, 5, 0, 0, 17, 18, 29};
-static const int16_t warp_start_scroll_x[LEVEL_COUNT] = {0, 0, 0, 0, 42, 0, 0, 67, 71, 11};
-static const int16_t warp_start_x[LEVEL_COUNT] = {0, 0, 0, 0, 144, 0, 0, 64, 144, 144};
-
-static int level_valid(int16_t index)
-{
-    return index >= 0 && index < LEVEL_COUNT;
-}
-
-/* Per-level warp table entry; the original indexes unchecked, which only
- * level -1 could do, and Dave never leaves level -1 (he is not alive). */
-static int16_t warp_entry(const int16_t table[LEVEL_COUNT], int16_t level)
-{
-    return level_valid(level) ? table[level] : 0;
-}
-
-void warp_start_position(int16_t level, int16_t *scroll_x, int16_t *x)
-{
-    *scroll_x = warp_entry(warp_start_scroll_x, level);
-    *x = warp_entry(warp_start_x, level);
-}
-
 static void blank_view(struct frame_output *out)
 {
     for (int y = 0; y < 10; y++)
@@ -89,7 +65,7 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
         SEQ_DONE();
     /* g_level_visited[-1] would be the word in front of the table (a near
      * pointer, never 1): level -1 counts as unvisited */
-    int visited = level_valid(s->n) && g->level.warp_used[s->n] == 1;
+    int visited = valid_level(s->n) && g->level.warp_used[s->n] == 1;
     if (g->level.in_warp_zone == 1 || visited) {
         g->dave.x = g->dave.x < 2 ? 4 : 0x130;
         SEQ_DONE();
@@ -101,9 +77,10 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
     SEQ_WAIT(1);
     blank_view(out);
     SEQ_WAIT(2);
-    for (int y = 0; y < 10; y++) {
-        out_draw(out, DRAW_TILE, 8, y, warp_entry(warp_tube_tile, s->n), 0);
-        out_draw(out, DRAW_TILE, 10, y, warp_entry(warp_tube_tile, s->n), 0);
+    const int tube_tile = rules_for_level(r, s->n)->warp.tube_tile;
+    for (int y = 0; y < LEVEL_ROWS; y++) {
+        out_draw(out, DRAW_TILE, 8, y, tube_tile, 0);
+        out_draw(out, DRAW_TILE, 10, y, tube_tile, 0);
     }
     out_draw(out, DRAW_XOR_SPRITE, 0x20, 0x5A, SPRITE_WARP_LEFT, 0);
     out_draw(out, DRAW_XOR_SPRITE, 0xC8, 0x5A, SPRITE_WARP_RIGHT, 0);
@@ -126,15 +103,14 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
 
     /* leave the level (pristine map back) and load the target */
     restore_level_map(g);
-    if (level_valid(s->n))
+    if (valid_level(s->n))
         g->level.warp_used[s->n] = 1;
     g->level.warp_return = s->n;
-    int16_t col, x;
-    warp_start_position(s->n, &col, &x);
-    g->level.index = (int16_t)(warp_entry(warp_target_level_plus1, s->n) - 1);   /* 0 - 1 = -1: the bug */
+    const struct warp_entrance *warp = &rules_for_level(r, s->n)->warp;
+    g->level.index = warp->target;
     load_level(g, r, out);
-    g->level.scroll_x = col;
-    g->dave.x = x;
+    g->level.scroll_x = warp->scroll;
+    g->dave.x = warp->x;
     g->dave.y = 16;
     for (int k = 0; k < MONSTER_COUNT; k++)
         if (g->monsters[k].active == 1)
@@ -268,8 +244,8 @@ void level_complete(struct game *g, const struct resources *r, struct frame_inpu
         draw_level_number(g, out);
         load_level(g, r, out);
         SEQ_WAIT(3);
-    out_level_view(out, g);
-    draw_actors(g, out);
+        out_level_view(out, g);
+        draw_actors(g, out);
         SEQ_CALL(21, wait_for_input(g, input, out));
     } else {
         SEQ_CALL(22, ending(g, input, out));

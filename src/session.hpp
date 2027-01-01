@@ -50,6 +50,7 @@ private:
 public:
     present screen{};
     const def::IndexedCatalog& art() const { return art_; }
+    const resources& rules() const { return data.game; }
     const data_soundbank& sounds() const { return data.presentation.sounds; }
     Session(const fs::path& data, settings& cfg, const fs::path& scores, bool render_pcm);
     void pack_sounds(std::span<const def::PackLayer> layers);

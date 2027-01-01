@@ -8,17 +8,11 @@
  *  - load_level re-seeds rand() with 100 on every load (U-S1): one draw per
  *    animated tile in map order (its start frame), then one per monster slot
  *    (start frame), so in-level randomness is the same on every load;
- *  - load_level clears only the `active` word of the 200 animated-tile
- *    records and terminates the new list with `count = 0` in the record after
- *    the last one: the other fields of unused records keep the previous
- *    level's values (observable state);
- *  - it copies the whole 80-byte monster block, then overwrites anim count,
- *    frame, move and fire counts of all four slots, active or not;
  *  - it drops gun, jetpack and trophy (their status icons are XOR-erased
  *    first) but keeps the jetpack fuel and fuel tick;
  *  - level -1 (the warp bug, U-M1 item 1 / U-M3): the start state, position
- *    and monster block are the bytes in front of the original tables, kept
- *    as named constants below; its map and path (DGROUP bytes including the
+ *    and monster block are the bytes in front of the original tables, decoded
+ *    from the supported executable; its map and path (DGROUP bytes including the
  *    sound driver's asynchronous variables) are outside the equivalence
  *    contract (state-model D4) and replaced by the documented stand-in: an
  *    all-zero map.
@@ -34,54 +28,6 @@
 #include "player.h"   /* dave_set_pose */
 
 #define LEVEL_SEED 100
-#define ANIMATED_KINDS 4
-
-/* game_constant tables (DAVE.C initialised data) */
-static const uint8_t level_flags[LEVEL_COUNT] = {0x24, 0x24, 0x24, 0x28, 0x24, 0x24, 0x28, 0x24, 0x28, 0x24};
-static const int16_t level_start_x[LEVEL_COUNT] = {32, 16, 32, 16, 32, 32, 16, 32, 96, 32};
-static const int16_t level_start_y[LEVEL_COUNT] = {144, 144, 96, 96, 144, 144, 48, 144, 32, 144};
-static const int16_t animated_tile_ids[ANIMATED_KINDS] = {6, 10, 25, 36};
-static const int16_t animated_tile_frames[ANIMATED_KINDS] = {4, 5, 4, 5};
-
-/* g_level_monster_init: per level, slot fields active, x (level pixels), y,
- * path start, reload. (The block's other five arrays are overwritten.) */
-struct monster_init { int16_t active[4], x[4], y[4], path_pos[4], reload[4]; };
-static const struct monster_init monster_init[LEVEL_COUNT] = {
-    {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
-    {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
-    {{1, 1, 0, 0}, {951, 711, 0, 0}, {69, 69, 0, 0}, {0, 0, 0, 0}, {20, 20, 0, 0}},
-    {{1, 0, 0, 0}, {515, 0, 0, 0}, {46, 0, 0, 0}, {0, 0, 0, 0}, {1, 0, 0, 0}},
-    {{1, 1, 1, 1}, {240, 520, 788, 1472}, {60, 60, 66, 68}, {0, 0, 0, 0}, {10, 10, 10, 10}},
-    {{1, 1, 1, 1}, {158, 457, 694, 662}, {142, 144, 142, 44}, {0, 0, 0, 0}, {10, 10, 10, 10}},
-    {{1, 1, 1, 1}, {76, 259, 743, 855}, {48, 31, 60, 60}, {0, 0, 0, 0}, {25, 8, 8, 1}},
-    {{1, 1, 1, 0}, {846, 1136, 1350, 0}, {100, 50, 40, 0}, {0, 0, 0, 0}, {5, 2, 2, 0}},
-    {{1, 1, 1, 1}, {563, 709, 788, 1102}, {143, 143, 143, 143}, {0, 8, 0, 8}, {20, 10, 5, 10}},
-    {{1, 1, 1, 1}, {709, 1040, 1323, 819}, {144, 64, 96, 44}, {0, 0, 0, 0}, {20, 20, 10, 10}},
-};
-
-/* Level -1 (U-M1 item 1): what the original reads in front of its tables.
- * g_level_flags[-1] = the high byte of g_jump_dy[46] = 0; g_level_start_x[-1]
- * = the word made of g_level_flags[8..9] = 0x2428; g_level_start_y[-1] =
- * g_level_start_x[9] = 32; the monster block = the last 80 bytes of
- * g_sprite_sets (sets 9..12, words 116..155). */
-#define LEVEL_M1_FLAGS 0x00
-#define LEVEL_M1_START_X 0x2428
-#define LEVEL_M1_START_Y 32
-static const struct monster_init level_m1_monsters = {
-    {57, 58, 59, 58}, {75, 77, 79, 77}, {97, 101, 105, 101}, {64, 65, 66, 65}, {53, 55, 57, 55}};
-
-static int level_valid(int16_t index)
-{
-    return index >= 0 && index < LEVEL_COUNT;
-}
-
-void level_start_position(int16_t level, uint16_t *state, int16_t *x, int16_t *y)
-{
-    int valid = level_valid(level);
-    *state = valid ? level_flags[level] : LEVEL_M1_FLAGS;
-    *x = valid ? level_start_x[level] : LEVEL_M1_START_X;
-    *y = valid ? level_start_y[level] : LEVEL_M1_START_Y;
-}
 
 void level_maps_init(struct game *g, const struct resources *r)
 {
@@ -117,26 +63,16 @@ void init_game_state(struct game *g, struct frame_output *out)
 void load_level(struct game *g, const struct resources *r, struct frame_output *out)
 {
     ++g->level_instance;
-    (void)r; /* live maps are owned by game (D8) */
-    int16_t L = g->level.index;
-    int valid = level_valid(L);
-
+    const struct level_rules *rules = rules_for_level(r, g->level.index);
     g->level.done = 0;
     rng_srand(g, LEVEL_SEED);
-    level_start_position(L, &g->dave.state, &g->dave.x, &g->dave.y);
-    g->dave.move_throttle = 3;
-    g->dave.anim_delay = 2;
-    dave_set_pose(g, POSE_FRONT, 0, out);
-    g->dave.anim_frame = 0;
-    g->dave.input_dir = 8;
-    g->dave.facing = 1;
+    player_reset_position(g, r, out);
     g->shot_anim_count = 3;
     for (int i = 0; i < EXPLOSION_COUNT; i++)
         g->explosions[i].active = 0;
     for (int i = 0; i < SHOT_COUNT; i++)
         g->shots[i].active = 0;
-    for (int i = 0; i < ANIM_MAX_TILES; i++)
-        g->anim.tiles[i].active = 0;
+    g->anim.size = 0;
 
     /* the live map is the level's record as it stands (D8: edits that escaped
      * a restore persist, N2-6); g_tiles gets its copy at the END of the
@@ -144,39 +80,32 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
     int8_t (*live)[LEVEL_COLS] = level_live_map(g);
 
     /* animated tiles, in map order, each with a random start frame */
-    int n = 0;
     for (int row = 0; row < LEVEL_ROWS; row++) {
         for (int col = 0; col < LEVEL_COLS; col++) {
             int16_t tile = live[row][col];               /* signed char */
-            for (int k = 0; k < ANIMATED_KINDS; k++) {
-                if (animated_tile_ids[k] != tile)
+            for (int k = 0; k < ANIMATED_TILE_KINDS; k++) {
+                const struct tile_cycle *cycle = &r->tile_cycles[k];
+                if (cycle->first != tile || cycle->frames <= 0 || g->anim.size == ANIM_MAX_TILES)
                     continue;
-                struct anim_tile *t = &g->anim.tiles[n];
+                struct anim_tile *t = &g->anim.tiles[g->anim.size++];
                 t->active = 1;
                 t->first = tile;
-                t->cur = (int16_t)(tile + rng_scaled(g, animated_tile_frames[k]));
+                t->cur = (int16_t)(tile + rng_scaled(g, cycle->frames));
                 t->col = (int16_t)col;
                 t->row = (int16_t)row;
-                t->count = animated_tile_frames[k];
-                /* terminator; at most 84 animated tiles per level, so n + 1 < 200 (U-M1 item 6) */
-                if (n + 1 < ANIM_MAX_TILES)
-                    g->anim.tiles[n + 1].count = 0;
-                n++;
+                t->count = cycle->frames;
             }
         }
     }
 
-    const struct monster_init *mi = valid ? &monster_init[L] : &level_m1_monsters;
     for (int i = 0; i < MONSTER_COUNT; i++) {
         struct monster *m = &g->monsters[i];
-        m->active = mi->active[i];
-        m->x = mi->x[i];
-        m->y = mi->y[i];
-        m->path_pos = (uint16_t)mi->path_pos[i];
-        m->reload = mi->reload[i];
-    }
-    for (int i = 0; i < MONSTER_COUNT; i++) {
-        struct monster *m = &g->monsters[i];
+        const struct monster_start *start = &rules->monsters[i];
+        m->active = start->active;
+        m->x = start->x;
+        m->y = start->y;
+        m->path_pos = start->path_pos;
+        m->reload = start->reload;
         m->anim_count = 2;
         m->anim_frame = rng_scaled(g, 3);
         m->move_count = 5;
