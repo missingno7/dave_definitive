@@ -44,7 +44,7 @@ private:
     std::array<DefSoundOrigin, capacity> sources{};
     std::array<def::Stereo, capacity> output{};
     size_t produced{};
-    static constexpr auto retrace_units = std::lcm(59920u, 70086u);
+    static constexpr auto retrace_units = std::lcm(cga_ega_retrace_rate, vga_retrace_rate);
     def::Clock audio_clock_{rate, 1, retrace_units};
 
 public:

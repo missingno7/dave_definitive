@@ -3,7 +3,7 @@
  * (equal restarts), the terminator consumes a tick, WAIT calls the ISR by hand,
  * and ResumeSound / rate <= 1 PlaySound do NOT assign TimerRate. Keep the
  * latter separate from the actual channel-0 reload for repeated pauses.
- * BIOS chaining has no audio side effects, but its byte counters still wrap.
+ * BIOS chaining only updates the DOS clock, which is supplied by the host.
  *
  * Time is measured in 1193182-Hz PIT clocks. Channel 2 mode 3 is a plain,
  * unfiltered square wave (+/-8192); odd divisors spend ceil(n/2) clocks high.
@@ -27,7 +27,6 @@ struct driver_state {
     size_t next;
     uint64_t audio_frame;
     uint16_t timer_rate;
-    uint8_t priority, divide, count;
 };
 
 struct sound_player {
@@ -75,20 +74,15 @@ static void stop(struct sound_player *sp)
 {
     sp->driver.sound = NULL;
     sp->driver.next = 0u;
-    sp->driver.priority = 0u;
     sp->driver.timer_rate = 0u;
     speaker(sp, 0);
     program_timer(sp, 0u);
-    sp->driver.divide = sp->driver.count = 1u;
 }
 
 static void interrupt_tick(struct sound_player *sp)
 {
     const struct data_sound *sound = sp->driver.sound;
     uint16_t divisor;
-    sp->driver.count = (uint8_t)(sp->driver.count - 1u);
-    if (sp->driver.count == 0u)
-        sp->driver.count = sp->driver.divide; /* chain BIOS INT 8 here */
     if (!sound) {
         speaker(sp, 0);
         return;
@@ -154,14 +148,12 @@ static void play(struct sound_player *sp, int id, DefSoundOrigin source)
             sound = &sp->bank->sounds[i];
             break;
         }
-    if (!sound || sound->priority < sp->driver.priority)
+    if (!sound || (sp->driver.sound && sound->priority < sp->driver.sound->priority))
         return;
     sp->driver.sound = sound;
     sp->driver.source = source;
     sp->driver.next = 0u;
-    sp->driver.priority = sound->priority;
     sp->driver.audio_frame = 0;
-    sp->driver.divide = sp->driver.count = sound->rate;
     if (sound->rate > 1u) {
         divisor = (uint16_t)(65536u / sound->rate);
         sp->driver.timer_rate = divisor;

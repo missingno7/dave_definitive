@@ -110,14 +110,35 @@ static void test_animation_capacity_and_reload(void) {
     CHECK(game.anim.tiles[0].row == 0 && game.anim.tiles[0].col == 0);
     CHECK(game.anim.tiles[ANIM_MAX_TILES - 1].row == (ANIM_MAX_TILES - 1) / LEVEL_COLS);
     CHECK(game.anim.tiles[ANIM_MAX_TILES - 1].col == (ANIM_MAX_TILES - 1) % LEVEL_COLS);
+    CHECK(game.rng_seed == 0x0CDDE5D8u); /* 200 tile draws and four monster draws */
 
     memset(game.level_maps[0], 0, sizeof game.level_maps[0]);
     load_level(&game, &resources, &output);
     CHECK(game.anim.size == 0);
+    CHECK(game.rng_seed == 0x92EECFE0u); /* four monster draws from seed 100 */
     game.anim.tick_divider = 1;
     output.n_draws = 0;
     anim_step(&game.anim, 0, &output);
     CHECK(output.n_draws == 0);
+}
+
+static void test_demo_seed(void) {
+    for (unsigned maximum = 0; maximum < 2; ++maximum) {
+        reset_game();
+        resources.demos[0] = 1;
+        resources.demos[4] = 16;
+        resources.demos[8] = 24; /* the next word after the sole valid offset */
+        resources.demos[16] = 0;
+        resources.demos[24] = 1;
+        resources.demos[17] = resources.demos[25] = ' ';
+        resources.demos[18] = resources.demos[26] = 8;
+        game.mode = MODE_TITLE;
+        input.dos_seconds = maximum ? 65536u + 7002u : 0u;
+        for (unsigned i = 0; i < 1210 && game.mode == MODE_TITLE; ++i)
+            step();
+        CHECK(game.mode == MODE_DEMO && game.level.index == (int)maximum);
+        CHECK(game.demo.idle_run == 8);
+    }
 }
 
 static void test_actor_slot_limits(void) {
@@ -273,6 +294,7 @@ int main(void) {
     test_ladder_input();
     test_flat_tile_probes();
     test_animation_capacity_and_reload();
+    test_demo_seed();
     test_actor_slot_limits();
     test_long_scroll_script();
     test_scroll_limits();

@@ -18,6 +18,9 @@ class Simulation {
     Player sound_;
 
 public:
+    static constexpr std::uint32_t vga_retrace_rate = 70086;
+    static constexpr std::uint32_t cga_ega_retrace_rate = 59920;
+
     game state{};
     settings& config;
     frame_output out{};
@@ -27,7 +30,9 @@ public:
 
     Simulation(const resources& resources, const data_soundbank& sounds, settings& cfg,
                const std::uint8_t* scores = nullptr);
-    std::uint32_t retrace_millihertz() const { return config.video_mode == 3 ? 70086 : 59920; }
+    std::uint32_t retrace_millihertz() const {
+        return config.video_mode == 3 ? vga_retrace_rate : cga_ega_retrace_rate;
+    }
     double period() const;
     bool touch_can_climb() const { return player_accepts_climb_input(&state, resources_) != 0; }
     void advance(frame_input input);

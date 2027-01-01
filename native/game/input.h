@@ -25,9 +25,8 @@
  *                       Only the menu/function keys act on it in play
  *                       (handle_menu_key: F1 help, F2 control panel, F3
  *                       restart, F9 pause, F10 / Esc quit; any key ends a demo).
- *   dos_seconds       = the DOS time of day in seconds (D7: time is an
- *                       input), read only by srand(time(NULL)) when the title
- *                       times out into a demo.
+ *   dos_seconds       = time(NULL) in seconds. Only the low word is read
+ *                       when a title timeout seeds its demo choice.
  *
  * Direction quirks kept by the device decoders (platform), not the game: the
  * keyboard reader tests N, E, S, W, then the diagonal keys NE, NW, SE, SW,
@@ -76,7 +75,7 @@ struct frame_input {
     int16_t  fire;         /* 0 / 1: the fire button (default binding Ctrl) */
     int16_t  jump;         /* 0 / 1: the jump/jetpack button (default binding Alt) */
     int16_t  menu_key;     /* scan-only input for callers supplying no key word */
-    uint32_t dos_seconds;  /* DOS time of day, seconds (D7) */
+    uint32_t dos_seconds;  /* time(NULL) input for the demo choice */
     int16_t key;           /* complete BIOS word, including ASCII; 0 = empty */
     uint8_t sound_busy;    /* logical speaker: WaitSound completion */
     int16_t held_scan;    /* config_keyboard only: first held scan, 0 = none (includes modifiers) */

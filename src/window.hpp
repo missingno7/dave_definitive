@@ -22,10 +22,9 @@
 #include <definitive/sdl_system_menu.hpp>
 
 namespace client {
-inline uint32_t seconds_today() {
-    auto t = std::time(nullptr);
-    auto local = std::localtime(&t);
-    return local ? uint32_t(local->tm_hour * 3600 + local->tm_min * 60 + local->tm_sec) : 0;
+inline uint32_t demo_clock_seconds() {
+    const auto now = std::time(nullptr);
+    return now == std::time_t(-1) ? 0u : uint32_t(now);
 }
 struct Window {
     const Options& opt;
@@ -320,7 +319,7 @@ struct Window {
             input.menu_key = input.key >> 8;
         }
         if (!picture_input) touch.forget_tap();
-        input.dos_seconds = persist ? seconds_today() : 0;
+        input.dos_seconds = persist ? demo_clock_seconds() : 0;
         {
             def::Measure timing(&stats, def::Phase::simulation);
             presentation_seconds += session->period();
