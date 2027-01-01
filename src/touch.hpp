@@ -49,7 +49,7 @@ public:
     void clear() { pad_.reset(); tapped_ = false; }
     def::touch::StickView stick_view() const { return pad_.stick_view(); }
 
-    void apply(frame_input& sample, bool can_climb = false, bool flying = false) {
+    void sample(frame_input& sample, bool can_climb = false, bool flying = false) const {
         const auto move = pad_.directions();
         const bool jumping = pad_.held(jump);
         const bool up = jumping || (move.up && (can_climb || flying));
@@ -61,8 +61,9 @@ public:
         }
         sample.jump |= pad_.held(jetpack);
         sample.fire |= pad_.held(fire);
-        pad_.consume();
     }
+
+    void consume() { pad_.consume(); }
 
 private:
     def::touch::Pad<count> pad_;

@@ -90,6 +90,7 @@ void attract_mode(struct game *g, const struct resources *r, struct frame_input 
             SEQ_WAIT(1);
             SEQ_CALL(31, game_handle_menu(g, r, input, out));
             if (g->seq.quit) SEQ_DONE();
+            out->player_input_read = 1;
             if ((s->n = input->key || input->fire))
                 break;
         }
@@ -115,6 +116,7 @@ void attract_mode(struct game *g, const struct resources *r, struct frame_input 
         s->j++;
         out_draw(out, DRAW_TILE, 8, 7, (s->j & 3) + 6, 0);
         out_draw(out, DRAW_TILE, 0xD, 9, (s->j & 3) + 6, 0);
+        out->player_input_read = 1;
         if ((s->n = input->key || input->fire))
             break;
     }

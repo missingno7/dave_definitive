@@ -109,7 +109,8 @@ static void edited_touch(Options opt) {
         finger(w, SDL_EVENT_FINGER_DOWN, x, y, id);
         finger(w, SDL_EVENT_FINGER_MOTION, x + stick.w / 2, y, id);
         frame_input input{};
-        w.touch.apply(input);
+        w.touch.sample(input);
+        w.touch.consume();
         CHECK(input.dir == DIR_E);
     };
     start(73);
@@ -125,6 +126,38 @@ static void edited_touch(Options opt) {
     CHECK(!w.touch.stick_view().active);
 }
 
+static void touch_during_scroll(Options opt) {
+    opt.touch = true;
+    client::Window w(opt);
+    auto& s = *w.session;
+    auto& game = s.state;
+    game.mode = MODE_PLAY;
+    game.dave.x = 282;
+    game.dave.y = 16;
+    game.dave.state = DAVE_ALIVE | DAVE_WALK;
+    game.dave.move_throttle = 1;
+    game.inv.has_gun = 1;
+    for (auto& row : game.level_maps[0])
+        std::ranges::fill(row, 0);
+
+    w.controls.key(SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, true);
+    w.advance(false);
+    CHECK(game.seq.scroll.pc && s.out.player_input_read);
+    w.controls.key(SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, false);
+    menu_test::tap(w, w.system.control_bounds("fire"));
+
+    unsigned waits = 0;
+    do {
+        CHECK(w.touch.held(client::TouchControls::fire));
+        w.advance(false);
+        ++waits;
+    } while (!s.out.player_input_read && waits < 20);
+    CHECK(waits > 10 && s.out.player_input_read);
+    CHECK(!w.touch.held(client::TouchControls::fire) && game.buttons.fire_repeat == 29);
+    w.advance(false);
+    CHECK(s.out.player_input_read && s.out.spawned_shots);
+}
+
 int main(int argc, char** argv) {
     if (argc != 2)
         return 2;
@@ -134,6 +167,7 @@ int main(int argc, char** argv) {
     opt.frames = 300;
     demo_input_cuts(opt);
     edited_touch(opt);
+    touch_during_scroll(opt);
     const fs::path directory = "test-hd-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     CHECK(fs::create_directory(directory));
     struct Fixture {
@@ -340,7 +374,8 @@ int main(int argc, char** argv) {
     auto touch_sample = [&] {
         frame_input input{};
         input.dir = DIR_NONE;
-        w.touch.apply(input);
+        w.touch.sample(input);
+        w.touch.consume();
         return input;
     };
     contact(SDL_EVENT_FINGER_DOWN, 41, .15f, .65f);
@@ -555,25 +590,29 @@ int main(int argc, char** argv) {
     frame_input touched{};
     w.touch.pointer({def::sdl::Phase::down, 43, 263, 178, false});
     touched.dir = DIR_NONE;
-    w.touch.apply(touched);
+    w.touch.sample(touched);
+    w.touch.consume();
     CHECK(!touched.jump);
     w.touch.pointer({def::sdl::Phase::up, 43, 263, 178, false});
     w.touch.pointer({def::sdl::Phase::down, 44, 44, 180, true});
     w.touch.pointer({def::sdl::Phase::move, 44, 92, 180, true});
     touched = {};
     touched.dir = DIR_NONE;
-    w.touch.apply(touched);
+    w.touch.sample(touched);
+    w.touch.consume();
     CHECK(touched.dir == DIR_E);
     w.touch.pointer({def::sdl::Phase::up, 44, 92, 180, true});
     touched = {};
     touched.dir = DIR_NONE;
-    w.touch.apply(touched);
+    w.touch.sample(touched);
+    w.touch.consume();
     CHECK(touched.dir == DIR_NONE);
     const auto jetpack = w.system.control_bounds("jetpack");
     w.touch.pointer({def::sdl::Phase::down, 45, jetpack.x + jetpack.w / 2, jetpack.y + jetpack.h / 2, true});
     touched = {};
     touched.dir = DIR_NONE;
-    w.touch.apply(touched);
+    w.touch.sample(touched);
+    w.touch.consume();
     CHECK(touched.jump);
     w.touch.pointer({def::sdl::Phase::up, 45, jetpack.x + jetpack.w / 2, jetpack.y + jetpack.h / 2, true});
     {

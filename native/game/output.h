@@ -217,7 +217,8 @@ struct frame_output {
                              call (WaitVBL count); explicit so the per-retrace
                              restructuring (state-model.md D2) stays mechanical */
     uint16_t idle_retraces; /* elapsed frames in BIOS/sound waits; not WaitVBL calls */
-    uint8_t key_taken, keyboard_flush, reset_mouse, quit_requested, scores_dirty, settings_changed;
+    uint8_t key_taken, keyboard_flush, player_input_read, reset_mouse;
+    uint8_t quit_requested, scores_dirty, settings_changed;
     uint16_t tick_heads;  /* completed pipeline passes in this step */
     uint16_t n_draws;
     uint16_t n_sounds;

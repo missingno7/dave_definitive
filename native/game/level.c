@@ -250,6 +250,7 @@ void wait_for_input(struct game *g, struct frame_input *input, struct frame_outp
             SEQ_WAIT(2);
             anim_step(&g->anim, g->level.scroll_x, out);
         }
+        out->player_input_read = 1;
     } while (input->dir == DIR_NONE && input->key == 0);
     if ((g->dave.state & DAVE_FALL) == DAVE_FALL)
         dave_sound(g, out, 2);

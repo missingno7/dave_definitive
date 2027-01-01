@@ -9,6 +9,16 @@
 #include "explosions.h"
 #include "sequence.h"
 
+enum {
+    HELP_PAGE_KEY = 1,
+    MENU_PANEL = 2,
+    MENU_REPLY = 3,
+    PANEL_REDRAW = 3,
+    BINDING_SCAN = 2,
+    SCORE_INITIALS = 2,
+    GAME_OVER_KEY = 3
+};
+
 void settings_default(struct settings *set)
 {
     static const uint8_t keys[10] = {0x48,0x49,0x4D,0x51,0x50,0x4F,0x4B,0x47,0x1D,0x38};
@@ -184,7 +194,7 @@ static void configure_control(struct game *g, struct frame_input *input, struct 
     struct settings *set = input->settings;
     switch (s->pc) {
     case 1: goto resume_1;
-    case 2: goto resume_2;
+    case BINDING_SCAN: goto resume_BINDING_SCAN;
     case 3: goto resume_3;
     case 4: goto resume_4;
     default: break;
@@ -207,7 +217,7 @@ static void configure_control(struct game *g, struct frame_input *input, struct 
             out_draw(out, DRAW_CHAR, -1, -1, s->key, 0);
             out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_13, 0, 0, 0);
             flush_keys(input, out);
-            while ((s->key = input->held_scan) == 0) { SEQ_IDLE(2); }
+            while ((s->key = input->held_scan) == 0) { SEQ_IDLE(BINDING_SCAN); }
             flush_keys(input, out);
             out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_14, 0, 0, 0);
             set->keys[s->n] = (uint8_t)s->key;
@@ -245,7 +255,7 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
     switch (s->pc) {
     case 1: goto resume_1;
     case 2: goto resume_2;
-    case 3: goto resume_3;
+    case PANEL_REDRAW: goto resume_PANEL_REDRAW;
     default: break;
     }
     flush_keys(input, out);
@@ -295,7 +305,7 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
         set->video_mode = s->i; set->sound_enabled = s->j; set->control[0] = s->k;
         out->settings_changed = 1;
     }
-    SEQ_CALL(3, redraw_screen(g, input, out));
+    SEQ_CALL(PANEL_REDRAW, redraw_screen(g, input, out));
     out_sound(out, SOUND_RESUME);
     s->pc = 0;
 }
@@ -306,7 +316,9 @@ void game_handle_menu(struct game *g, const struct resources *r, struct frame_in
     struct sequence_frame *s = &g->seq.menu;
     switch (s->pc) {
     case 51: goto resume_51; case 52: goto resume_52; case 53: goto resume_53;
-    case 1: goto resume_1; case 2: goto resume_2; case 3: goto resume_3;
+    case HELP_PAGE_KEY: goto resume_HELP_PAGE_KEY;
+    case MENU_PANEL: goto resume_MENU_PANEL;
+    case MENU_REPLY: goto resume_MENU_REPLY;
     case 4: goto resume_4;
     default: break;
     }
@@ -316,7 +328,7 @@ void game_handle_menu(struct game *g, const struct resources *r, struct frame_in
         for (s->i = 1; s->i <= 3; s->i++) {
             show_help_page(s->i, out);
             do {
-                while (!input->key) { SEQ_IDLE(1); }
+                while (!input->key) { SEQ_IDLE(HELP_PAGE_KEY); }
                 s->key = (int16_t)(input->key & 255);
                 take_key(input, out);
             } while (s->key != ' ' && s->key != 27);
@@ -325,7 +337,7 @@ void game_handle_menu(struct game *g, const struct resources *r, struct frame_in
         SEQ_CALL(51, redraw_screen(g, input, out));
         break;
     case SCAN_F2:
-        SEQ_CALL(2, control_panel(g, input, out));
+        SEQ_CALL(MENU_PANEL, control_panel(g, input, out));
         break;
     case SCAN_F3: case SCAN_ESC: case SCAN_F10: case SCAN_F9:
         s->n = s->key;
@@ -335,7 +347,7 @@ void game_handle_menu(struct game *g, const struct resources *r, struct frame_in
                s->n == SCAN_F3 ? TEXT_RESTART : s->n == SCAN_F9 ? TEXT_PAUSE : TEXT_QUIT);
         if (s->n == SCAN_F9) take_key(input, out);
         do {
-            SEQ_CALL(3, wait_key_cursor(g, input, out));
+            SEQ_CALL(MENU_REPLY, wait_key_cursor(g, input, out));
             s->key = (int16_t)upper_ascii(g->seq.cursor.key);
         } while (s->n == SCAN_F9 ? ((uint16_t)g->seq.cursor.key >> 8) != SCAN_F9 : s->key != 'Y' && s->key != 'N');
         if (s->n == SCAN_F3 && s->key == 'Y' && g->mode != MODE_TITLE) {
@@ -363,8 +375,8 @@ void game_check_high_score(struct game *g, const struct resources *r, struct fra
     struct sequence_frame *s = &g->seq.high_score;
     switch (s->pc) {
     case 1: goto resume_1;
-    case 2: goto resume_2;
-    case 3: goto resume_3;
+    case SCORE_INITIALS: goto resume_SCORE_INITIALS;
+    case GAME_OVER_KEY: goto resume_GAME_OVER_KEY;
     default: break;
     }
     for (s->i = 0; s->i < SCORE_ENTRIES; s->i++) {
@@ -389,7 +401,7 @@ void game_check_high_score(struct game *g, const struct resources *r, struct fra
         s->n = 0;
         if (input->key) take_key(input, out);
         do {
-            SEQ_CALL(2, wait_key_cursor(g, input, out));
+            SEQ_CALL(SCORE_INITIALS, wait_key_cursor(g, input, out));
             s->key = (int16_t)upper_ascii(g->seq.cursor.key);
             if (s->key >= ' ' && s->key <= 'Z' && s->n < 3) {
                 g->scores[s->i].initials[s->n++] = (char)s->key;
@@ -413,11 +425,55 @@ void game_check_high_score(struct game *g, const struct resources *r, struct fra
         out_draw(out, DRAW_PRINT_STRING, TEXT_GAME_OVER, 0, 0, 0);
         if (input->key) take_key(input, out);
         for (s->i = 0; s->i < 1000; s->i++) {
-            SEQ_WAIT(3);
+            SEQ_WAIT(GAME_OVER_KEY);
+            out->player_input_read = 1;
             monsters_step(g, r, out); shots_step(g, r, out);
             anim_step(&g->anim, g->level.scroll_x, out); explosions_step(g, r, out);
             if (input->key || input->fire) break;
         }
     }
     s->pc = 0;
+}
+
+int game_panel_open(const struct game *g)
+{
+    return g->seq.panel.pc != 0;
+}
+
+int16_t game_back_key(const struct game *g)
+{
+    const struct sequence *seq = &g->seq;
+    if (seq->menu.pc == HELP_PAGE_KEY)
+        return 0x011b;
+    if (seq->menu.pc == MENU_PANEL && seq->panel.pc != PANEL_REDRAW && seq->config.pc != BINDING_SCAN)
+        return 0x011b;
+    if (seq->menu.pc == MENU_REPLY)
+        return seq->menu.n == SCAN_F9 ? 0x4300 : 0x316e;
+    return 0;
+}
+
+int16_t game_picture_key(const struct game *g)
+{
+    const struct sequence *seq = &g->seq;
+    if (seq->menu.pc == MENU_PANEL || seq->menu.pc == MENU_REPLY)
+        return game_back_key(g);
+    if (seq->menu.pc == HELP_PAGE_KEY || seq->wait_input.pc || seq->ending.pc ||
+        seq->high_score.pc == GAME_OVER_KEY || g->mode != MODE_PLAY)
+        return 0x3920;
+    return 0;
+}
+
+int16_t game_ending_fire_key(const struct game *g)
+{
+    return g->seq.ending.pc ? 0x3920 : 0;
+}
+
+const char *game_initials(const struct game *g, int *row, int *length)
+{
+    const struct sequence_frame *entry = &g->seq.high_score;
+    if (entry->pc != SCORE_INITIALS)
+        return NULL;
+    if (row) *row = entry->i;
+    if (length) *length = entry->n;
+    return g->scores[entry->i].initials;
 }

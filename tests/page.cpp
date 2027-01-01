@@ -486,15 +486,19 @@ void tablet_pictures(const fs::path& data, const fs::path& output) {
         w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y, true});
         frame_input input{};
         input.dir = DIR_NONE;
-        w.touch.apply(input);
+        w.touch.sample(input);
+        w.touch.consume();
         CHECK(input.dir == DIR_E);
         capture("right");
         w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y - drag, true});
-        w.touch.apply(input);
+        w.touch.sample(input);
+        w.touch.consume();
         CHECK(input.dir == DIR_E);
-        w.touch.apply(input, true);
+        w.touch.sample(input, true);
+        w.touch.consume();
         CHECK(input.dir == DIR_N);
-        w.touch.apply(input, false, true);
+        w.touch.sample(input, false, true);
+        w.touch.consume();
         CHECK(input.dir == DIR_NE);
         const auto state = w.session->state.dave.state;
         w.session->state.dave.state |= DAVE_JETPACK;
@@ -504,13 +508,16 @@ void tablet_pictures(const fs::path& data, const fs::path& output) {
         const int jx = jump.x + jump.w / 2, jy = jump.y + jump.h / 2;
         w.touch.pointer({def::sdl::Phase::down, 2, jx, jy, true});
         w.touch.pointer({def::sdl::Phase::up, 2, jx, jy, true});
-        w.touch.apply(input);
+        w.touch.sample(input);
+        w.touch.consume();
         CHECK(input.dir == DIR_NE && !input.jump); // Original Up jumps. The jump field toggles the jetpack.
-        w.touch.apply(input);
+        w.touch.sample(input);
+        w.touch.consume();
         CHECK(input.dir == DIR_E);
         w.touch.pointer({def::sdl::Phase::cancel, 1, x, y, true});
         input.dir = DIR_NONE;
-        w.touch.apply(input);
+        w.touch.sample(input);
+        w.touch.consume();
         CHECK(input.dir == DIR_NONE);
     }
 }

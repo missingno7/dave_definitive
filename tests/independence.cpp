@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include <chrono>
 #include <iostream>
+#include <thread>
 
 namespace {
 void require(bool condition, std::string_view message) {
@@ -17,13 +18,13 @@ struct Step {
     std::array<std::byte, sizeof(game)> state;
     std::array<std::byte, sizeof(settings)> config;
     std::uint64_t clock;
-    std::array<unsigned, 8> signals;
+    std::array<unsigned, 9> signals;
     std::vector<std::int16_t> sounds;
     std::vector<DefSoundOrigin> origins;
 
     explicit Step(const Session& s)
         : clock(s.steps),
-          signals{s.out.retraces, s.out.idle_retraces, s.out.key_taken, s.out.keyboard_flush,
+          signals{s.out.retraces, s.out.idle_retraces, s.out.key_taken, s.out.keyboard_flush, s.out.player_input_read,
                   s.out.reset_mouse, s.out.quit_requested, s.out.scores_dirty, s.out.settings_changed},
           sounds(s.out.sounds, s.out.sounds + s.out.n_sounds),
           origins(s.out.sources, s.out.sources + s.out.n_sounds) {
@@ -50,7 +51,7 @@ struct Step {
 struct Variant {
     std::string_view name;
     unsigned pictures;
-    bool irregular{}, smooth{}, muted{}, stall{}, hud = true, packed{}, framed{};
+    bool irregular{}, smooth{}, muted{}, stall{}, hud = true, packed{}, framed{}, slow_picture{};
 };
 
 void post(SDL_Event e) {
@@ -150,6 +151,8 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
     std::size_t tick = 0, pictures = 0, sounds = 0, idle = 0;
     unsigned drawn = 0;
     const auto picture = [&](double phase) {
+        if (variant.slow_picture && drawn == 0 && tick % 256 == 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
         w.elapsed = s.period() * phase;
         if (variant.hud) {
             w.render();
@@ -298,6 +301,7 @@ int main(int argc, char** argv) try {
         Variant{.name = "no picture, muted", .pictures = 0, .muted = true},
         Variant{.name = "one picture through the delta loop", .pictures = 1, .framed = true},
         Variant{"seven pictures", 7},
+        Variant{.name = "slow picture", .pictures = 1, .slow_picture = true},
         Variant{.name = "irregular", .pictures = 0, .irregular = true},
         Variant{.name = "fractional", .pictures = 3, .smooth = true},
         Variant{.name = "stalled audio", .pictures = 1, .stall = true},

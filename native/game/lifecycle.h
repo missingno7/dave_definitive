@@ -9,4 +9,11 @@ void game_handle_menu(struct game *g, const struct resources *r, struct frame_in
                       struct frame_output *out);
 void game_check_high_score(struct game *g, const struct resources *r, struct frame_input *input,
                            struct frame_output *out);
+
+/* Prompt responses for clients that offer a picture tap or a Back button. */
+int game_panel_open(const struct game *g);
+int16_t game_back_key(const struct game *g);
+int16_t game_picture_key(const struct game *g);
+int16_t game_ending_fire_key(const struct game *g);
+const char *game_initials(const struct game *g, int *row, int *length);
 #endif

@@ -243,6 +243,7 @@ void player_process_input(struct game *g, const struct resources *r,
 {
     struct player *d = &g->dave;
     int16_t dir = in->dir, fire = in->fire, jump = in->jump;
+    out->player_input_read = 1;
 
     if (g->mode == MODE_DEMO) {
         if (g->demo.idle_run == 0) {

@@ -57,7 +57,7 @@ struct Window {
     const std::string initials_font = def::sdl::ascii_range(32, 90);
     def::sdl::NameInput initials;
 
-    bool entering_initials() const { return session->state.seq.high_score.pc == 2; }
+    bool entering_initials() const { return game_initials(&session->state, nullptr, nullptr) != nullptr; }
     def::PauseReasons inactive{};
     double elapsed{};
     double presentation_seconds{};
@@ -131,7 +131,7 @@ struct Window {
     std::optional<std::string_view> available(std::string_view id) const {
         const bool packed = values.hd && has_pack_art();
         if ((id == "filter" && packed) || (id == "pack_filter" && !packed)) return std::nullopt;
-        if (id == "speaker" && session->state.seq.panel.pc) return "Finish Dave's F2 panel first";
+        if (id == "speaker" && game_panel_open(&session->state)) return "Finish Dave's F2 panel first";
         if (id == "pack_artwork" && !has_pack_art()) return "No artwork pack for this adapter";
         if (id == "pack_sounds" && !session->has_pack_audio()) return "No replacement sounds installed";
         if ((id == "volume" || id == "mute" || id == "directional_sound" || id == "pack_sounds") && !audio.available())
@@ -158,10 +158,10 @@ struct Window {
     void release_controls() { touch.clear(); }
 
     void open_initials(bool show_keys) {
-        const auto& g = session->state;
-        const auto& name = g.seq.high_score;
-        initials.open(display.window(), {3, initials_font, true},
-                      {g.scores[name.i].initials, std::size_t(name.n)}, show_keys || SDL_HasScreenKeyboardSupport());
+        int length = 0;
+        if (const char* text = game_initials(&session->state, nullptr, &length))
+            initials.open(display.window(), {3, initials_font, true},
+                          {text, std::size_t(length)}, show_keys || SDL_HasScreenKeyboardSupport());
     }
 
     void paused(bool on) {
@@ -180,15 +180,8 @@ struct Window {
             update_layout();
             return true;
         }
-        const auto& seq = session->state.seq;
-        SDL_Scancode code = no_key;
-        if (!system.paused()) {
-            // Return the key that the current DOS dialog waits for.
-            if (seq.menu.pc == 1 || (seq.menu.pc == 2 && seq.panel.pc != 3 && seq.config.pc != 2))
-                code = SDL_SCANCODE_ESCAPE;
-            if (seq.menu.pc == 3)
-                code = seq.menu.n == SCAN_F9 ? SDL_SCANCODE_F9 : SDL_SCANCODE_N;
-        }
+        const auto response = system.paused() ? 0 : game_back_key(&session->state);
+        const auto code = keyboard_scancode(std::uint8_t(response >> 8));
         if (code != no_key || !e.down)
             controls.key(code, SDL_SCANCODE_AC_BACK, e.down, e.repeat);
         return code != no_key;
@@ -302,17 +295,6 @@ struct Window {
             audio.push(pcm);
     }
 
-    // Picture taps use the existing BIOS read, including the default cancel in yes/no prompts.
-    int16_t picture_key() const {
-        const auto& g = session->state;
-        const auto& seq = g.seq;
-        if (seq.menu.pc == 3) return seq.menu.n == SCAN_F9 ? 0x4300 : 0x316e;
-        if (seq.menu.pc == 2) return seq.panel.pc != 3 && seq.config.pc != 2 ? 0x011b : 0;
-        if (seq.menu.pc == 1 || seq.wait_input.pc || seq.ending.pc || seq.high_score.pc == 3 || g.mode != MODE_PLAY)
-            return 0x3920;
-        return 0;
-    }
-
     void advance(bool prepare_picture = true) {
         const auto previous = values.native;
         auto input = controls.sample(session->config);
@@ -328,9 +310,10 @@ struct Window {
             }
         }
         if (!naming)
-            touch.apply(input, session->touch_can_climb(), (session->state.dave.state & DAVE_JETPACK) != 0);
-        if (session->state.seq.ending.pc && input.fire && !input.key) input.key = 0x3920;
-        const int16_t picture_input = naming ? 0 : picture_key();
+            touch.sample(input, session->touch_can_climb(), (session->state.dave.state & DAVE_JETPACK) != 0);
+        const int16_t fire_key = input.fire && !input.key ? game_ending_fire_key(&session->state) : 0;
+        if (fire_key) input.key = fire_key;
+        const int16_t picture_input = naming ? 0 : game_picture_key(&session->state);
         const bool tap = picture_input && touch.tapped() && !input.key;
         if (tap) {
             input.key = picture_input;
@@ -350,6 +333,8 @@ struct Window {
         pump(session->stereo(values.spatial));
         if (edit && input.key && session->out.key_taken) initials.consume();
         if (tap && session->out.key_taken) touch.forget_tap();
+        if (session->out.player_input_read || session->out.keyboard_flush || (fire_key && session->out.key_taken))
+            touch.consume();
         controls.consume(session->out);
         if (naming != entering_initials()) {
             touch.clear();
@@ -380,7 +365,8 @@ struct Window {
         picture_bounds = def::fit_frame(available != safe ? available : area, 320, 240, 1.0, values.frame_scale);
         const auto [x, y, w, h] = picture_bounds;
         if (naming) {
-            const int row = session->state.seq.high_score.i;
+            int row = 0;
+            game_initials(&session->state, &row, nullptr);
             initials.field(display.renderer(), {x + 136 * w / 320, y + (9 + 2 * row) * 8 * h / 200,
                                                  56 * w / 320, 24 * h / 200});
         }
