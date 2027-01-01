@@ -427,8 +427,7 @@ int data_load_game_from_image(const uint8_t *exe, size_t exe_size,
         resources->tile_cycles[i].frames = signed_word_at(data + 0x0356u + 2 * i);
     }
     for (int tile = -128; tile <= 127; ++tile) {
-        uint16_t attr = data_u16(data + (collision_words + 2 * tile));
-        resources->collision[(uint8_t)tile] = attr <= ATTR_DEADLY ? (uint8_t)attr : ATTR_OTHER;
+        resources->collision[(uint8_t)tile] = data_u16(data + (collision_words + 2 * tile));
         resources->climbable[(uint8_t)tile] = data_u16(data + (climb_words + 2 * tile)) == 1;
     }
     return 1;

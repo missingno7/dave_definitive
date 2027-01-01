@@ -69,6 +69,22 @@ void check_decoder_edges() {
         data_soundbank_free(&sounds);
         throw std::runtime_error("Accepted a speaker header without a directory");
     }
+
+    // A neighbor of the collision table can have both the solid bit and high bits set.
+    constexpr int spilled_tile = -7;
+    constexpr unsigned word = 0x02cc + 2 * spilled_tile;
+    std::vector<uint8_t> rule_image(65536);
+    rule_image[word] = 1;
+    rule_image[word + 1] = 1;
+    data_layout layout{};
+    layout.far[0] = {4096, 4096 + DEMO_BANK_BYTES};
+    layout.far[1] = {16384, 16384 + DEMO_OVERRUN_BYTES};
+    layout.levels_offset = 32768;
+    resources rules{};
+    if (!data_load_game_from_image(rule_image.data(), rule_image.size(), &layout, &rules, error, sizeof error))
+        throw std::runtime_error(error);
+    if (rules.collision[uint8_t(spilled_tile)] != 0x101)
+        throw std::runtime_error("Collision decoder lost bits from the word beside the table");
 }
 }
 

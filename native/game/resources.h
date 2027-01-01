@@ -30,8 +30,8 @@ struct level_record {
                                             and so do tile_at's rows 10/11 (N2-1) */
 };
 
-/* Paired collision probes combine these flags with OR. */
-enum tile_collision { ATTR_FREE, ATTR_SOLID, ATTR_DEADLY, ATTR_OTHER = 4 };
+/* Paired collision probes combine the original words with OR. */
+enum tile_collision { ATTR_FREE, ATTR_SOLID, ATTR_DEADLY };
 #define TILE_BYTE_COUNT 256
 
 #define ANIMATED_TILE_KINDS 4
@@ -74,7 +74,7 @@ struct resources {
     struct level_rules invalid_warp;
     struct player_start invalid_warp_start;
     struct tile_cycle tile_cycles[ANIMATED_TILE_KINDS];
-    uint8_t collision[TILE_BYTE_COUNT];
+    uint16_t collision[TILE_BYTE_COUNT]; /* spill reads can use bits beyond the normal attributes */
     uint8_t climbable[TILE_BYTE_COUNT];
     uint8_t demos[DEMO_BANK_BYTES];   /* demo bank, byte image */
     uint8_t demo_overrun[DEMO_OVERRUN_BYTES];   /* the bytes after it (see above) */

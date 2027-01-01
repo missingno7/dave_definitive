@@ -79,7 +79,8 @@ static void test_flat_tile_probes(void) {
     reset_game();
     resources.collision[3] = ATTR_SOLID;
     resources.collision[4] = ATTR_DEADLY;
-    resources.collision[(uint8_t)-7] = ATTR_OTHER;
+    const uint16_t spilled_attr = 0x101;
+    resources.collision[(uint8_t)-7] = spilled_attr;
     resources.climbable[(uint8_t)-7] = 1;
 
     game.level_maps[0][0][0] = 3;
@@ -87,18 +88,31 @@ static void test_flat_tile_probes(void) {
     game.level_maps[0][1][0] = 4;
     CHECK(tile_attr_at_offset(&game, &resources, 1600, 16, 0, 0) == ATTR_DEADLY);
     resources.levels[0].path[LEVEL_PATH_BYTES - 1] = -7;
-    CHECK(tile_attr_at_offset(&game, &resources, -16, 16, 0, 0) == ATTR_OTHER);
+    CHECK(tile_attr_at_offset(&game, &resources, -16, 16, 0, 0) == spilled_attr);
 
     game.dave.x = 0;
     game.dave.y = 176;
     game.level_maps[0][6][40] = -7;
     CHECK(player_ladder_at(&game, &resources, 0, 0));
     CHECK(tile_attr_at(&game, &resources, 0, 0) == ATTR_FREE);
-    CHECK(tile_attr_at_offset(&game, &resources, 0, 176, 0, 0) == ATTR_OTHER);
+    CHECK(tile_attr_at_offset(&game, &resources, 0, 176, 0, 0) == spilled_attr);
     game.dave.y = 192;
     game.level_maps[1][0][0] = -7;
     CHECK(player_ladder_at(&game, &resources, 0, 0));
     CHECK(!player_ladder_at(&game, &resources, 0, 16));
+}
+
+static void test_flight_checks_spilled_solid_bit(void) {
+    reset_game();
+    resources.levels[0].path[LEVEL_PATH_BYTES - 1] = -7;
+    resources.collision[(uint8_t)-7] = 0x101;
+    game.dave.x = -31;
+    game.dave.y = 16;
+    game.dave.state = DAVE_ALIVE | DAVE_JETPACK;
+    game.dave.anim_delay = 4;
+    input.dir = DIR_N;
+    step();
+    CHECK(game.dave.y == 16);
 }
 
 static void test_animation_capacity_and_reload(void) {
@@ -293,6 +307,7 @@ int main(void) {
     test_normal_tick_order();
     test_ladder_input();
     test_flat_tile_probes();
+    test_flight_checks_spilled_solid_bit();
     test_animation_capacity_and_reload();
     test_demo_seed();
     test_actor_slot_limits();

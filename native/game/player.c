@@ -739,7 +739,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
     case DIR_NW:
         consume_dir(d);
         t = attr(g, r, 2, 0) | attr(g, r, 11, 0);
-        if ((t & 1) == 1) {
+        if (t & ATTR_SOLID) {  /* Vertical flight tests the bit, even on a spilled attribute. */
             d->state = (uint16_t)((d->state & 0xFE) | DAVE_JETPACK);   /* (no change) */
             break;
         }
@@ -755,7 +755,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
     case DIR_S:
         consume_dir(d);
         t = attr(g, r, 2, 16) | attr(g, r, 11, 16);
-        if ((t & 1) == 1) {
+        if (t & ATTR_SOLID) {
             d->state = (uint16_t)((d->state & 0xFE) | DAVE_JETPACK);
             break;
         }
