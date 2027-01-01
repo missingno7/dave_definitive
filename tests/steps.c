@@ -59,6 +59,21 @@ static void test_normal_tick_order(void) {
     CHECK(game.seq.tick_heads == 1);
 }
 
+static void test_ladder_input(void) {
+    reset_game();
+    input.dir = DIR_N;
+    CHECK(!player_accepts_climb_input(&game, &resources));
+    game.level_maps[0][7][8] = 33; /* ladder just above Dave */
+    CHECK(player_accepts_climb_input(&game, &resources));
+    step();
+    CHECK(game.dave.state == (DAVE_ALIVE | DAVE_CLIMB));
+    game.level_maps[0][7][8] = 0;
+    CHECK(player_accepts_climb_input(&game, &resources)); /* Up leaves the top */
+    game.dave.state |= DAVE_FALL;
+    CHECK(!player_accepts_climb_input(&game, &resources)); /* Falling wins */
+    CHECK(player_move_interval(&game.dave) == 2); /* Climb bit still throttles it */
+}
+
 static void test_long_scroll_script(void) {
     reset_game();
     game.dave.x = 0x11a;
@@ -160,6 +175,7 @@ static void test_sound_wait_repoll_and_resume(void) {
 
 int main(void) {
     test_normal_tick_order();
+    test_ladder_input();
     test_long_scroll_script();
     test_scroll_limits();
     test_zero_retrace_quit();

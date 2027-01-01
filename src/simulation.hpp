@@ -29,6 +29,6 @@ public:
                const std::uint8_t* scores = nullptr);
     std::uint32_t retrace_millihertz() const { return config.video_mode == 3 ? 70086 : 59920; }
     double period() const;
-    bool touch_can_climb() const;
+    bool touch_can_climb() const { return player_accepts_climb_input(&state, resources_) != 0; }
     void advance(frame_input input);
 };

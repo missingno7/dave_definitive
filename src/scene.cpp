@@ -122,13 +122,8 @@ void GameScene::publish(const Session& s) {
     }
     time_ = s.steps;
     motion_.publish({epoch_, {column_ * 16., 0}, std::move(objects)}, double(time_), 1, [&](const auto& obj) {
-        if (obj.id.slot == 1) {
-            if (g.dave.state & DAVE_WALK)
-                return 3.;
-            if (g.dave.state & (DAVE_JUMP | DAVE_CLIMB))
-                return 2.;
-            return 1.;
-        }
+        if (obj.id.slot == 1)
+            return double(player_move_interval(&g.dave));
         if (obj.id.slot < shots)
             return 5.;
         return obj.id.slot < bursts ? 1. : 0.;

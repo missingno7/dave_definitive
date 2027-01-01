@@ -92,6 +92,12 @@ enum menu_request player_process_input(struct game *g, const struct resources *r
 /* move_dave() */
 void player_move(struct game *g, const struct resources *r, struct frame_output *out);
 
+/* Movement cadence in ticks. Combined movement bits still affect the throttle. */
+int player_move_interval(const struct player *d);
+
+/* Whether touch stick Up should use Dave's ladder movement. */
+int player_accepts_climb_input(const struct game *g, const struct resources *r);
+
 /* update_jetpack() */
 void player_update_jetpack(struct game *g, struct frame_output *out);
 

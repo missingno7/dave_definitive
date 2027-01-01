@@ -1,9 +1,6 @@
 #include "simulation.hpp"
 
 #include <stdexcept>
-extern "C" {
-#include "level_probe.h"
-}
 
 Simulation::Simulation(const resources& resources, const data_soundbank& sounds, settings& cfg,
                        const std::uint8_t* scores)
@@ -16,13 +13,6 @@ Simulation::Simulation(const resources& resources, const data_soundbank& sounds,
 }
 
 double Simulation::period() const { return 1.0 / (retrace_millihertz() / 1000.0); }
-
-bool Simulation::touch_can_climb() const {
-    if (state.mode != MODE_PLAY) return false;
-    if (state.dave.state & DAVE_WALK)
-        return tile_climbable(static_cast<std::int8_t>(tile_at(&state, resources_, 6, -2))) == 1;
-    return (state.dave.state & DAVE_CLIMB) != 0;
-}
 
 void Simulation::advance(frame_input input) {
     const double seconds = period();

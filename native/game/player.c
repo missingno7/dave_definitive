@@ -128,7 +128,39 @@ static int attr(const struct game *g, const struct resources *r, int dx, int dy)
 /* g_tile_climbable[tile_at(dx, dy)] (tile_at accepts rows 10, 11: N2-1). */
 static int climbable_at(const struct game *g, const struct resources *r, int dx, int dy)
 {
-    return tile_climbable((int8_t)tile_at(g, r, (int16_t)dx, (int16_t)dy));
+    return tile_climbable((int8_t)tile_at(g, r, (int16_t)dx, (int16_t)dy)) == 1;
+}
+
+static int ladder_above(const struct game *g, const struct resources *r)
+{
+    return climbable_at(g, r, 6, -2);
+}
+
+/* Multiple bits can coexist. This is the order in which movement uses them. */
+static int movement(const struct player *d)
+{
+    if (d->state & DAVE_WALK) return DAVE_WALK;
+    if (d->state & DAVE_FALL) return DAVE_FALL;
+    if (d->state & DAVE_JUMP) return DAVE_JUMP;
+    if (d->state & DAVE_CLIMB) return DAVE_CLIMB;
+    if (d->state & DAVE_JETPACK) return DAVE_JETPACK;
+    return 0;
+}
+
+int player_accepts_climb_input(const struct game *g, const struct resources *r)
+{
+    if (g->mode != MODE_PLAY || !(g->dave.state & DAVE_ALIVE))
+        return 0;
+    const int move = movement(&g->dave);
+    /* Up also leaves the ladder at its top. */
+    return move == DAVE_CLIMB || (move == DAVE_WALK && ladder_above(g, r));
+}
+
+int player_move_interval(const struct player *d)
+{
+    if (d->state & DAVE_WALK) return 3;
+    if (d->state & (DAVE_JUMP | DAVE_CLIMB)) return 2;
+    return 1;
 }
 
 /* ---- shared sub-routines ---------------------------------------------------- */
@@ -418,7 +450,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         consume_dir(d);
         break;
     case DIR_N:
-        if (climbable_at(g, r, 6, -2) == 1) {   /* grab a ladder above */
+        if (ladder_above(g, r)) {
             d->state = (uint16_t)((d->state & 0xFB) | DAVE_CLIMB);
             consume_dir(d);
             dave_set_pose(g, POSE_FRONT, 0, out);
@@ -541,7 +573,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
     case DIR_NW:
         consume_dir(d);
         d->facing = DIR_LEFT;
-        if (climbable_at(g, r, -2, -2) == 1) {
+        if (climbable_at(g, r, -2, -2)) {
             d->state = (uint16_t)((d->state & 0xEF) | DAVE_CLIMB);   /* grab the ladder */
             break;
         }
@@ -560,7 +592,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
     case DIR_E:
         consume_dir(d);
         d->facing = DIR_RIGHT;
-        if (climbable_at(g, r, 13, -2) == 1) {
+        if (climbable_at(g, r, 13, -2)) {
             d->state = (uint16_t)((d->state & 0xEF) | DAVE_CLIMB);
             break;
         }
@@ -652,7 +684,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         s->moved++;
         break;
     case DIR_N:
-        if (climbable_at(g, r, 6, -2) == 1) {
+        if (ladder_above(g, r)) {
             consume_dir(d);
             d->y -= 2;
             dave_sound(g, out, SND_STEP);
@@ -667,7 +699,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         s->moved++;
         break;
     case DIR_S:
-        if (climbable_at(g, r, 6, 16) == 1) {
+        if (climbable_at(g, r, 6, 16)) {
             consume_dir(d);
             dave_sound(g, out, SND_STEP);
             d->y += 2;
@@ -679,7 +711,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         }
         break;
     case DIR_W:
-        if (climbable_at(g, r, 0, 8) == 1) {
+        if (climbable_at(g, r, 0, 8)) {
             consume_dir(d);
             d->x -= 2;
             SEQ_CALL(22, scroll_screen(g, out));
@@ -692,7 +724,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         d->facing = DIR_LEFT;
         break;
     case DIR_E:
-        if (climbable_at(g, r, 13, 8) == 1) {
+        if (climbable_at(g, r, 13, 8)) {
             consume_dir(d);
             d->x += 2;
             SEQ_CALL(23, scroll_screen(g, out));
@@ -829,30 +861,28 @@ void player_move(struct game *g, const struct resources *r, struct frame_output 
     /* movement throttle (U-G2): walk every 3rd call, jump/climb every 2nd,
      * fall and jetpack every call */
     d->move_throttle--;
-    if ((d->move_throttle > 0 && (d->state & DAVE_WALK)) ||
-        (d->move_throttle > 3 && (d->state & DAVE_FALL)) ||
-        (d->move_throttle > 1 && ((d->state & DAVE_JUMP) || (d->state & DAVE_CLIMB)))) {
+    const int interval = player_move_interval(d);
+    if ((interval > 1 && d->move_throttle > 3 - interval) ||
+        (d->move_throttle > 3 && (d->state & DAVE_FALL))) {
         SEQ_WAIT(2);
         SEQ_DONE();
     }
     d->move_throttle = 3;
 
-    /* first matching bit wins (U-G9 a) */
-    if (d->state & DAVE_WALK)
-        SEQ_CALL(21, walk(g, r, out));
-    else if (d->state & DAVE_FALL)
-        SEQ_CALL(22, fall(g, r, out));
-    else if (d->state & DAVE_JUMP)
-        SEQ_CALL(23, jump(g, r, out));
-    else if (d->state & DAVE_CLIMB)
-        SEQ_CALL(24, climb(g, r, out));
-    else if (d->state & DAVE_JETPACK)
-        SEQ_CALL(25, fly(g, r, out));
-    else if (d->state & DAVE_KILLED) {
-        /* killed on a tile: no retrace on this path */
-        d->state = 0;
-        erase_dave(out);
-        spawn_explosion(g, d->x, (int16_t)(d->y + 3), EXPLOSION_DAVE, out);
+    switch (movement(d)) {
+    case DAVE_WALK: SEQ_CALL(21, walk(g, r, out)); break;
+    case DAVE_FALL: SEQ_CALL(22, fall(g, r, out)); break;
+    case DAVE_JUMP: SEQ_CALL(23, jump(g, r, out)); break;
+    case DAVE_CLIMB: SEQ_CALL(24, climb(g, r, out)); break;
+    case DAVE_JETPACK: SEQ_CALL(25, fly(g, r, out)); break;
+    default:
+        if (d->state & DAVE_KILLED) {
+            /* A tile death skips the movement retrace. */
+            d->state = 0;
+            erase_dave(out);
+            spawn_explosion(g, d->x, (int16_t)(d->y + 3), EXPLOSION_DAVE, out);
+        }
+        break;
     }
     s->pc = 0;
 }
