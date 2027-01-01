@@ -22,7 +22,7 @@
     "message": "Choose a ZIP or folder containing your DAVE.EXE and EGADAVE.DAV.",
     "auto_play": true,
     "files": [
-      ["DAVE.EXE", [76586, "1ae779823df27f2c6ae03b2e7d2a8c154d4189a5074d444827783fb2f1f92a0a"]],
+      ["DAVE.EXE", [76586, "1ae779823df27f2c6ae03b2e7d2a8c154d4189a5074d444827783fb2f1f92a0a"], [172848, "df0d54326a117c71b29e59dad1b98c0be6b3d099b35ac8d09220c0154a4bfc34"]],
       ["EGADAVE.DAV", [86332, "0eb13af0a62aa6a4c49eb2b18619dc73300ab6d433cbd78c7d845e8b3e088552"]]
     ]
   },
