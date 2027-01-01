@@ -1,6 +1,8 @@
 #include "window.hpp"
 #include "content_catalog.hpp"
-#include <definitive/sound_emitter.hpp>
+#include <definitive/catalog_audit.hpp>
+
+void observe_dave_catalog(def::CatalogAudit&, const Session&, const GameScene&, const def::PackCatalog&);
 #include <cstring>
 #include <cstdlib>
 #include <fstream>
@@ -151,14 +153,12 @@ int main(int argc, char** argv) try {
             keyboard.consume(session->out);
             check_scene(window, replacements, probe != nullptr);
             if (audit) {
-                auto scene = dave_catalog_scene(*session, window.scene, *catalog);
                 for (unsigned i = 0; i < session->out.n_sounds; ++i) {
                     const auto cue = session->out.sounds[i];
                     if (cue < 0) continue;
                     audit->queue({sound_binding(cue), session->out.sources[i]});
                 }
-                audit->observe(scene);
-                audit->capture(scene, PRESENT_WIDTH, PRESENT_HEIGHT, window.scene.ready() ? 2 : 1);
+                observe_dave_catalog(*audit, *session, window.scene, *catalog);
             }
             for (int i = 0; session->steps > 1 && i < session->out.n_draws; ++i) {
                 const auto& draw = session->out.draws[i];

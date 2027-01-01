@@ -72,9 +72,15 @@ def::PackCatalog dave_pack(const Session& s, bool include_sounds) {
     for (const auto& [id, name] : {std::pair{page_object, "Title and warp zone"}, {hud_object, "Score bar"}}) {
         auto& object = catalog.objects[id];
         object.name = name;
-        object.source = def::ContentSource::rule;
         def::catalog_generated(object, id, name);
     }
+    auto& player = catalog.objects[player_object];
+    player.name = "Dave";
+    def::catalog_states(player, player_states);
+    catalog.objects[digits].name = "HUD digit";
+    catalog.objects[shots_object].name = "Dave's shot";
+    catalog.objects[enemy_shots].name = "Enemy shot";
+    catalog.objects[GameScene::explosion_clip(0)].name = "Explosion";
     for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode) {
         const auto prefix = std::string(modes[mode]) + '/';
         auto add = [&](Key binding, Kind kind, std::string name, int id, std::string where,
@@ -112,9 +118,6 @@ def::PackCatalog dave_pack(const Session& s, bool include_sounds) {
         world(c.g_spr_dave_front[mode], "dave/stand", "Player", c.g_mask_dave_front[mode]);
         world(c.g_spr_jump_left[mode], "dave/jump-left", "Player", c.g_mask_jump_left[mode]);
         world(c.g_spr_jump_right[mode], "dave/jump-right", "Player", c.g_mask_jump_right[mode]);
-        auto& player = catalog.objects[player_object(mode)];
-        player.name = prefix + "Dave";
-        def::catalog_states(player, player_states);
         for (std::size_t i = 0; i < std::size(poses); ++i) {
             const auto owner = "dave/" + std::string(poses[i]);
             def::CatalogClip clip;
@@ -123,21 +126,21 @@ def::PackCatalog dave_pack(const Session& s, bool include_sounds) {
                 world(id, owner + "/pose-" + std::to_string(f + 1), "Player", mask);
                 clip.frames.push_back({1, {{world_key(mode, id, mask)}}});
             }
-            player.looks.emplace(i + 1, def::CatalogLook{std::string(poses[i]), def::ContentSource::table, std::move(clip)});
+            player.looks.emplace(look(mode, i), def::CatalogLook{prefix + std::string(poses[i]), std::move(clip)});
         }
         auto screen = p;
         screen.mode = mode;
         for (int level = 2; level < LEVEL_COUNT; ++level) {
-            auto& monster = catalog.objects[monster_object(mode, level)];
+            auto& monster = catalog.objects[monster_object(level)];
             const auto name = "enemy/level-" + std::to_string(level + 1);
-            monster.name = prefix + name;
+            monster.name = name;
             def::CatalogClip clip;
             for (int f = 0; f < 4; ++f) {
                 const auto id = present_sprite_id(&screen, SPRITE_MONSTER, (level - 2) * 4 + f);
                 world(id, name + "/pose-" + std::to_string(f + 1), "Level enemies");
                 clip.frames.push_back({1, {{world_key(mode, id)}}});
             }
-            monster.looks.emplace(1, def::CatalogLook{"patrol", def::ContentSource::table, std::move(clip)});
+            monster.looks.emplace(look(mode), def::CatalogLook{prefix + "patrol", std::move(clip)});
         }
         world(c.g_spr_shot_b0[mode], "projectile/dave-left", "Level play");
         world(c.g_spr_shot_b1[mode], "projectile/dave-right", "Level play");
@@ -167,29 +170,34 @@ def::PackCatalog dave_pack(const Session& s, bool include_sounds) {
         page(Page::Warp, c.g_spr_warp_left[mode], "warp/left", "Warp transition");
         page(Page::Warp, c.g_spr_warp_right[mode], "warp/right", "Warp transition");
         page(Page::Border, 0, "hud/border", "HUD");
-        for (unsigned i = 0; i < 10; ++i)
-            page(Page::Digit, c.g_tile_digit0[mode] + i, "hud/digit-" + std::to_string(i), "HUD");
+        def::CatalogChoices numbers;
+        for (unsigned i = 0; i < 10; ++i) {
+            const auto id = c.g_tile_digit0[mode] + i;
+            page(Page::Digit, id, "hud/digit-" + std::to_string(i), "HUD");
+            numbers.choices.push_back({PageArt::key(Page::Digit, mode, id)});
+        }
+        catalog.objects[digits].looks.emplace(look(mode), def::CatalogLook{prefix + "digits", std::move(numbers)});
         for (unsigned i = 0; i < 256; ++i)
             page(Page::Glyph, i, std::string(i < 128 ? "font/normal/" : "font/inverse/") +
                  "code-" + std::to_string(i % 128), "Text, menus and dialogs");
         for (unsigned i = 0; i < p.pictures[mode].size(); ++i)
             page(Page::Picture, i, "panel/control-" + std::to_string(i + 1), "Controls and configuration");
-        auto& title = catalog.objects[title_clip(mode)];
-        title.name = prefix + "Title figure";
+        auto& title = catalog.objects[title_object];
+        title.name = "Title figure";
         def::CatalogClip title_frames;
         for (unsigned i = 0; i < 4; ++i) {
             const auto id = c.g_title_anim_tiles[mode * 4 + i];
             page(Page::Title, id, "title/pose-" + std::to_string(i + 1), "Title");
             title_frames.frames.push_back({1, {{PageArt::key(Page::Title, mode, id)}}});
         }
-        title.looks.emplace(1, def::CatalogLook{"title", def::ContentSource::table, std::move(title_frames)});
+        title.looks.emplace(look(mode), def::CatalogLook{prefix + "title", std::move(title_frames)});
         for (unsigned i = 0; i < std::size(c.g_animated_tile_ids); ++i) {
             const auto first = c.g_animated_tile_ids[i], count = c.g_animated_tile_frames[i];
-            auto& animated = catalog.objects[tile_clip(mode, first)];
-            animated.name = prefix + std::string(tiles[first].substr(0, tiles[first].find_last_of('/')));
+            auto& animated = catalog.objects[tile_object(first)];
+            animated.name = std::string(tiles[first].substr(0, tiles[first].find_last_of('/')));
             def::CatalogClip sequence;
             for (int f = 0; f < count; ++f) sequence.frames.push_back({1, {{world_key(mode, first + f)}}});
-            animated.looks.emplace(1, def::CatalogLook{"cycle", def::ContentSource::table, std::move(sequence)});
+            animated.looks.emplace(look(mode), def::CatalogLook{prefix + "cycle", std::move(sequence)});
         }
         for (const auto [i, f, x] : {std::array{1, 0, 76}, std::array{0, 0, 240}, std::array{3, 0, 76},
                                     std::array{4, 0, 240}, std::array{2, 0, 76}, std::array{2, 2, 240}}) {

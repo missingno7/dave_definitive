@@ -76,9 +76,6 @@ void Session::consume() {
         throw std::runtime_error("Invalid draw " + std::to_string(failed) + " at retrace " +
                                  std::to_string(steps));
     if (speaker) {
-        if (def::PackUsage::active())
-            for (const auto cue : std::span(out.sounds).first(out.n_sounds))
-                if (cue > 0) def::PackUsage::record(sound_binding(unsigned(cue)), def::PackUse::requested);
         sound_set_enabled(speaker.get(), config.sound_enabled);
         sound_apply(speaker.get(), &out);
     }
@@ -110,19 +107,13 @@ std::span<const int16_t> Session::step(frame_input input, bool audible, bool use
         throw std::runtime_error("Invalid PCM block size");
     const sound_sample_override replace_sample = [](void* context, unsigned id, uint64_t frame, int16_t* sample) {
         const auto* cue = static_cast<Session*>(context)->replacement_sounds.at(id);
-        if (frame == 0) def::PackUsage::record(sound_binding(id), def::PackUse::played);
         if (!cue)
             return 0;
         const auto index = frame * cue->rate / rate;
         *sample = index < cue->pcm.size() ? cue->pcm[index] : 0;
         return 1;
     };
-    const sound_sample_override audit_sample = [](void*, unsigned id, uint64_t frame, int16_t*) {
-        if (frame == 0) def::PackUsage::record(sound_binding(id), def::PackUse::played);
-        return 0;
-    };
-    sound_set_sample_override(speaker.get(), use_pack && has_replacement_sounds ? replace_sample :
-        def::PackUsage::active() ? audit_sample : nullptr, this);
+    sound_set_sample_override(speaker.get(), use_pack && has_replacement_sounds ? replace_sample : nullptr, this);
     if (sound_render_located(speaker.get(), pcm.data(), sources.data(), frames) != frames)
         throw std::runtime_error("Invalid PCM block size");
     produced = frames;

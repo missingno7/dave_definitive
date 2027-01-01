@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
         s->out = {};
         scene.publish(*s);
         auto jump = scene.sample(0, true);
-        CHECK(jump.objects.back().id != half.objects.back().id);
+        CHECK(jump.objects.back().id == half.objects.back().id);
         CHECK(jump.objects.back().position.x == half.objects.back().position.x + 80);
         // A slot can be freed and reused before the next publication.
         auto& shot = s->state.shots[0];

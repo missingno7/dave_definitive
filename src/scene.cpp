@@ -248,11 +248,12 @@ void GameScene::publish(const Session& s) {
         auto& generation = generations_[slot];
         const auto* last = motion_.current().find({slot, generation});
         def::Point2 pos{double(x), double(y)};
-        if (cut || spawned || !last || !def::within_motion_distance(last->position, pos, 16))
+        const bool jump = last && !def::within_motion_distance(last->position, pos, 16);
+        if (cut || spawned || !last)
             ++generation;
         if (animation)
             animation->instance = generation;
-        objects.push_back({{slot, generation}, key(p.mode, id, mask), size, pos, {}, false,
+        objects.push_back({{slot, generation}, key(p.mode, id, mask), size, pos, {}, jump,
                            std::move(animation)});
     };
     if (p.player_visible)

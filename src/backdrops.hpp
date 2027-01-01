@@ -12,7 +12,7 @@ class Backdrops {
 
     SDL_Texture* load(SDL_Renderer* renderer, std::span<const def::PackLayer> layers, unsigned mode, unsigned id) {
         const auto key = layer_binding(mode, id);
-        const auto* item = def::request_pack(layers, key);
+        const auto* item = def::pack_replacement(layers, key);
         if (!item)
             return nullptr;
         auto [it, fresh] = named_.try_emplace(key, renderer);
@@ -46,20 +46,16 @@ public:
         auto* glass = load(renderer, layers, mode, panel_layer);
         if (glass && !SDL_RenderTexture(renderer, glass, nullptr, &bounds))
             throw std::runtime_error(SDL_GetError());
-        if (glass) def::PackUsage::record(layer_binding(mode, panel_layer), def::PackUse::drawn);
     }
 
     void draw(SDL_Renderer* renderer, std::span<const def::PackLayer> layers, unsigned mode, int level,
               double position, const SDL_FRect& area, const SDL_FRect& field) {
         auto* landscape = level ? load(renderer, layers, mode, level) : nullptr;
-        const unsigned selected = landscape ? level : 0;
         if (!landscape)
             landscape = load(renderer, layers, mode, 0);
         if (landscape) {
             auto* trim = level ? load(renderer, layers, mode, trim_layer) : nullptr;
             composite(renderer, landscape, trim, level, position, area, field);
-            def::PackUsage::record(layer_binding(mode, selected), def::PackUse::drawn);
-            if (trim) def::PackUsage::record(layer_binding(mode, trim_layer), def::PackUse::drawn);
         }
     }
 };
