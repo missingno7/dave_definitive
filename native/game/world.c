@@ -75,8 +75,7 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
                 spawn_explosion(g, m->x, m->y, out);
                 out_sound_at(out, COLLISION_SOUND, dave_origin(g, MONSTER_VISUAL_SLOT + (unsigned)i,
                     dave_actor_key(out->visual_mode, 24 + g->level.index), m->x + width / 2, m->y));
-                g->score += (uint32_t)((g->level.index + 1) * 100);
-                update_score(g, out);
+                update_score(g, (uint32_t)((g->level.index + 1) * 100), out);
                 break;
             }
         }

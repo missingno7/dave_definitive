@@ -24,14 +24,18 @@
  */
 #include "world.h"
 
-#define PICKUP_KINDS 10
 #define PICKUP_SOUND 6
 
 enum { TILE_DOOR = 2, TILE_JETPACK = 4, TILE_TROPHY = 10, TILE_GUN = 20 };
 enum { STATUS_JETPACK = 0, STATUS_GUN = 1, STATUS_TROPHY = 5 };
 
-static const int16_t pickup_tile[PICKUP_KINDS] = {2, 4, 20, 10, 47, 48, 49, 50, 51, 52};
-static const int16_t pickup_points[PICKUP_KINDS] = {2000, 0, 0, 1000, 100, 50, 150, 300, 200, 500};
+static const struct pickup {
+    int16_t tile;
+    uint16_t points;
+} pickups[] = {
+    {TILE_DOOR, 2000}, {TILE_JETPACK, 0}, {TILE_GUN, 0}, {TILE_TROPHY, 1000},
+    {47, 100}, {48, 50}, {49, 150}, {50, 300}, {51, 200}, {52, 500}
+};
 
 static void clear_tile(struct game *g, int32_t offset)
 {
@@ -39,15 +43,15 @@ static void clear_tile(struct game *g, int32_t offset)
         level_live_map(g)[offset / LEVEL_COLS][offset % LEVEL_COLS] = 0;
 }
 
-static void collect(struct game *g, int k, int16_t tile, int32_t offset,
+static void collect(struct game *g, const struct pickup *pickup, int32_t offset,
                     int16_t view_col, int16_t row, struct frame_output *out)
 {
+    const int16_t tile = pickup->tile;
     const unsigned emitter = offset >= 0 ? TILE_VISUAL_SLOT + (unsigned)offset : 0;
     const DefSoundOrigin origin = dave_origin(g, emitter, ((uint64_t)out->visual_mode << 16) | (uint16_t)tile,
                                             view_col * 16 + 8, (row + 1) * 16 + 8);
     if (tile != TILE_DOOR) {
-        g->score += (uint32_t)(int32_t)pickup_points[k];
-        update_score(g, out);
+        update_score(g, pickup->points, out);
         out_sound(out, SOUND_STOP);
         out_sound_at(out, PICKUP_SOUND, origin);
         clear_tile(g, offset);
@@ -70,8 +74,7 @@ static void collect(struct game *g, int k, int16_t tile, int32_t offset,
     case TILE_DOOR:
         if (g->inv.got_trophy == 1) {
             g->level.done = 1;
-            g->score += (uint32_t)(int32_t)pickup_points[k];
-            update_score(g, out);
+            update_score(g, pickup->points, out);
         }
         break;
     case TILE_GUN:
@@ -105,10 +108,10 @@ void pick_up_items(struct game *g, const struct resources *r, struct frame_outpu
     int16_t tile[4];
     for (int c = 0; c < 4; c++)
         tile[c] = map_byte(g, r, pos + corner[c].offset);
-    for (int k = 0; k < PICKUP_KINDS; k++)
+    for (unsigned k = 0; k < sizeof pickups / sizeof pickups[0]; k++)
         for (int c = 0; c < 4; c++)
-            if (pickup_tile[k] == tile[c])
-                collect(g, k, tile[c], pos + corner[c].offset,
+            if (pickups[k].tile == tile[c])
+                collect(g, &pickups[k], pos + corner[c].offset,
                         (int16_t)(col - g->level.scroll_x + corner[c].dx),
                         (int16_t)(row + corner[c].dy), out);
 }

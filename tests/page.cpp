@@ -249,7 +249,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     apply();
     check("lost life", true);
     g.score = 21039;
-    update_score(&g, &s.out);
+    update_score(&g, 0, &s.out);
     apply();
     check("extra life", true);
 

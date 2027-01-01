@@ -40,7 +40,8 @@ static inline void flush_keys(struct frame_input *input, struct frame_output *ou
 
 /* ---- score and status bar ---- */
 
-void update_score(struct game *g, struct frame_output *out);
+/* Add the award, settle any extra life, then publish the new digits. */
+void update_score(struct game *g, uint32_t points, struct frame_output *out);
 void draw_level_number(const struct game *g, struct frame_output *out);
 void draw_status_meter(const struct game *g, struct frame_output *out);
 void draw_status_bar(const struct game *g, struct frame_output *out);

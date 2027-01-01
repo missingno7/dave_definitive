@@ -169,7 +169,7 @@ void redraw_screen(struct game *g, struct frame_input *input, struct frame_outpu
         draw_status_bar(g, out);
         draw_inventory(g, out);
         /* DOS checks for the extra life after stamping the old life count. */
-        update_score(g, out);
+        update_score(g, 0, out);
         draw_level_number(g, out);
         out_level_view(out, g);
         dave_set_pose(g, POSE_FRONT, 0, out);

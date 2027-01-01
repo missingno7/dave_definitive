@@ -3,9 +3,8 @@
  * draw_level_number, draw_status_meter, draw_status_bar, draw_inventory.
  *
  * Quirks kept (state-model section 6):
- *  - the extra-life test is `score - next_extra_life >= 20000` in unsigned
- *    32-bit arithmetic, and next_extra_life is rounded DOWN to a multiple of
- *    20000 of the current score (a jump of 40000 points still gives one life);
+ *  - compare against the last crossed 20,000-point mark. Crossing several
+ *    marks in one award still gives one life;
  *  - the life is only awarded (icon, sound) while lives < 3, but the goal
  *    advances regardless;
  *  - the 99999 cap is applied AFTER the extra-life test.
@@ -18,8 +17,9 @@
 
 enum { STATUS_JETPACK = 0, STATUS_GUN = 1, STATUS_TROPHY = 5, STATUS_LIFE = 6 };
 
-void update_score(struct game *g, struct frame_output *out)
+void update_score(struct game *g, uint32_t points, struct frame_output *out)
 {
+    g->score += points;
     if (g->score - g->next_extra_life >= EXTRA_LIFE_POINTS) {   /* uint32_t: wraps */
         g->next_extra_life = g->score / EXTRA_LIFE_POINTS * EXTRA_LIFE_POINTS;
         if (g->lives < MAX_LIVES_SHOWN) {

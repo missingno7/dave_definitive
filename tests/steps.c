@@ -115,6 +115,16 @@ static void test_flight_checks_spilled_solid_bit(void) {
     CHECK(game.dave.y == 16);
 }
 
+static void test_score_checks_life_before_clamping(void) {
+    reset_game();
+    game.lives = 1;
+    update_score(&game, 105000, &output);
+    CHECK(game.score == 99999);
+    CHECK(game.next_extra_life == 100000);
+    CHECK(game.lives == 2);
+    CHECK(output.n_sounds == 1 && output.sounds[0] == 12);
+}
+
 static void test_animation_capacity_and_reload(void) {
     reset_game();
     resources.tile_cycles[0] = (struct tile_cycle){7, 4};
@@ -308,6 +318,7 @@ int main(void) {
     test_ladder_input();
     test_flat_tile_probes();
     test_flight_checks_spilled_solid_bit();
+    test_score_checks_life_before_clamping();
     test_animation_capacity_and_reload();
     test_demo_seed();
     test_actor_slot_limits();
