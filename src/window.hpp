@@ -119,11 +119,10 @@ struct Window {
                     frame_scale = def::FrameScale(flags[2] - '0');
             }
         }
-        auto pack_dirs = opt.pack_dirs;
-        const auto installed = def::sdl::base_path() / "hd";
-        if (fs::is_regular_file(installed / "pack.json") &&
-            std::ranges::none_of(pack_dirs, [&](const auto& dir) { return fs::equivalent(dir, installed); }))
-            pack_dirs.insert(pack_dirs.begin(), installed);
+        const auto& pack_dirs = opt.pack_dirs;
+        const auto installed = def::sdl::installed_pack();
+        const bool use_installed = fs::exists(installed) &&
+            std::ranges::none_of(pack_dirs, [&](const auto& dir) { return fs::equivalent(dir, installed); });
         if (persist)
             touch.load(prefs / "touch-layout");
         spatial |= opt.stereo;
@@ -132,8 +131,10 @@ struct Window {
             cfg.video_mode = int16_t(opt.video);
         session = std::make_unique<Session>(opt.data, cfg, (persist ? prefs : opt.data) / "DSCORES.DAV",
                                             audio.available());
-        if (!pack_dirs.empty()) {
+        if (use_installed || !pack_dirs.empty()) {
             faithful_art = std::make_unique<def::PackCatalog>(dave_pack(*session, true));
+            if (use_installed)
+                def::sdl::append_installed_pack(pack_layers, *faithful_art, "unknown name");
             def::sdl::append_pack_layers(pack_layers, *faithful_art, pack_dirs, "unknown name");
             constexpr std::string_view prefixes[]{"cga/", "ega/", "vga/"};
             for (const auto& [id, item] : faithful_art->items()) {
