@@ -5,8 +5,8 @@
  * codec tools/levels.py): per level a 256-byte monster path (signed dx,dy
  * pairs, 0xEA restarts the path) and the pristine 10x100 tile map. The live,
  * editable maps are struct game.level_maps (D8, seeded from these at program
- * start by level_maps_init); the pristine one here is what
- * load_level copies and what the original keeps in g_tiles.
+ * start by level_maps_init). Each load backs up that visit's live map so
+ * further pickups can be undone when Dave leaves.
  *
  * Who fills it: the platform layer from the user's DAVE.EXE data (via the
  * resource readers), or the test bridge from an oracle snapshot.

@@ -1,30 +1,9 @@
 /*
  * Dave: input handling, movement, jetpack fuel, death and restart.
  *
- * Native versions of four calls of the original per-tick pipeline (main in
- * src/DAVE.C; tools/oracle.py PIPELINE), with their own helpers. Shared
- * routines have one definition elsewhere: spawn_object / draw_object /
- * object_exists (shots.c), tile_at / tile_attr_at (tiles.c), spawn_explosion
- * (spawn.c), draw_actors / restore_level_map / wait_for_input (level.c),
- * draw_status_meter (score.c), demo_byte (attract.c):
- *
- *   player_process_input   process_input  (F_4A27): demo playback, direction
- *                          latch, release-triggered fire / jetpack buttons
- *                          (U-G9), Dave's shot (spawn_object), jetpack
- *                          toggle, handle_menu_key's dispatch
- *   player_move            move_dave      (F_1D16): the movement state
- *                          machine incl. scroll_screen, animate_tick,
- *                          draw_dave / erase_dave and the death explosion
- *   player_update_jetpack  update_jetpack (F_1780): fuel consumption
- *   player_handle_death    handle_death   (F_15A5): death timer, life loss,
- *                          game over or restart (+ wait_for_input)
- *
- * Every function performs one whole original call: the vertical retraces
- * the original waits for inside it are counted in out->retraces, drawing is
- * emitted as draw commands in the original order (output.h) and sounds as
- * requests (out_sound). The code keeps each retrace wait (`retrace()` in
- * player.c) as an explicit boundary between segments, so the later
- * conversion to one-retrace steps (state-model D2) is mechanical.
+ * Input latches a direction and handles fire and the jetpack toggle. Movement
+ * consumes the latch when its branch is due. Movement and respawn may span
+ * retraces and resume inside the same call on the next step.
  *
  * Quirks reproduced on purpose (ledger references in docs/UNDERSTANDING_LEDGER.md):
  *  - y is 8-bit in jump and fall steps: y = (y + t) & 0xFF (U-G2); landing
@@ -45,10 +24,9 @@
  *    the fire bit set gives -1 / -2 and leaves the jetpack counter alone.
  *  - Fire / jetpack act when their counter reaches 0: on the release tick,
  *    or after 30 held calls (signed 8-bit counters, U-G9 b).
- *  - tile_at() accepts rows 10 and 11; RowTimes100 has 10 entries, so those
- *    rows read the next table (offsets 640, 1280) -- level_probe.c row_offset().
- *  - handle_death's timer is a 16-bit int that keeps counting through -1
- *    when it was never armed (level -1 only).
+ *  - Ladder probes accept rows 10 and 11, which spill into the drawing
+ *    stride table. See level_probe.c.
+ *  - The 16-bit death timer wraps through -1 if it was never armed.
  */
 #ifndef DAVE_PLAYER_H
 #define DAVE_PLAYER_H
@@ -84,8 +62,7 @@ void player_reset_position(struct game *g, const struct resources *r, struct fra
 /* update_jetpack() */
 void player_update_jetpack(struct game *g, struct frame_output *out);
 
-/* handle_death(), its closing wait_for_input() included (world lane,
- * level.c: polls `io` once per blink, 20 retraces per round). */
+/* Resolves death and waits for input after a respawn. */
 void player_handle_death(struct game *g, const struct resources *r,
                                       struct frame_input *input, struct frame_output *out);
 

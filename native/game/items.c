@@ -18,9 +18,8 @@
  *  - picking up a jetpack while holding one erases the old fuel meter
  *    (XOR) and draws the full one; the status icon is not redrawn;
  *  - the tile column is not range-checked (U-M1 item 2): a tile right of
- *    column 99 is the next row's column 0. A cleared tile outside the live
- *    map (only from row 9, whose tiles are solid in every level) is not
- *    stored: the native resources are immutable (D4 stand-in).
+ *    column 99 is the next row's column 0. A pickup beyond the live map
+ *    can be read but its clear does not edit the path or trailer.
  */
 #include "world.h"
 
