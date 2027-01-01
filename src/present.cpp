@@ -7,7 +7,6 @@ namespace {
 using def::IndexBlend;
 using def::IndexedBitmap;
 using def::IndexedCatalog;
-using def::stamp;
 using Meta = present_image_meta;
 uint64_t image_key(unsigned mode, int id) { return uint64_t(mode) * 65536 + uint16_t(id); }
 uint64_t picture_key(unsigned mode, unsigned id) { return 0x100000000ull + (uint64_t(mode) << 24) + id; }
@@ -222,6 +221,31 @@ int present_init(present* p, const data_presentation* data, const data_constants
     }
 }
 
+// The VGA/EGA/CGA row address can spill horizontally into adjacent rows.
+static void spill(present* p, int x, int y, const def::IndexedBitmap& image, int rows,
+                  int top = 0, int bottom = PRESENT_HEIGHT, const def::IndexedBitmap* mask = nullptr) {
+    if (rows < 0 || rows > image.height ||
+        (mask && (mask->width != image.width || mask->height != image.height)))
+        throw std::invalid_argument("invalid Dave stamp rows or mask");
+    for (int sy = 0; sy < rows; ++sy) {
+        const auto row = std::int64_t(y) + sy;
+        if (row < top || row >= bottom) continue;
+        const auto start = row * PRESENT_WIDTH + x;
+        const int left = int(std::clamp(-start, std::int64_t{0}, std::int64_t(image.width)));
+        const int right = int(std::clamp(PRESENT_WIDTH * PRESENT_HEIGHT - start,
+                                         std::int64_t{0}, std::int64_t(image.width)));
+        if (left >= right) continue;
+        const auto* source = image.pixels.data() + sy * image.width + left;
+        auto* output = p->pixels + (start + left);
+        if (!mask) std::copy_n(source, right - left, output);
+        else {
+            const auto* bits = mask->pixels.data() + sy * image.width + left;
+            for (int sx = 0; sx < right - left; ++sx)
+                output[sx] = std::uint8_t((output[sx] & bits[sx]) | source[sx]);
+        }
+    }
+}
+
 static int tile(present* p, int col, int row, int id) {
     id = uint8_t(id);
     const Meta* im = image(p, id);
@@ -233,8 +257,7 @@ static int tile(present* p, int col, int row, int id) {
     int h = (row == 9 || (p->mode == DATA_MODE_VGA && row >= 9)) ? 6 : 16;
     if (row >= 10)
         return 0;
-    stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, col * 16, (row + 1) * 16, *art, IndexBlend::Copy,
-          nullptr, h, 0, PRESENT_HEIGHT, true);
+    spill(p, col * 16, (row + 1) * 16, *art, h);
     return 1;
 }
 
@@ -250,8 +273,9 @@ static int blit(present* p, int x, int y, int id, int xor_pixels) {
     int h = uint8_t(im->height);
     if (p->mode != DATA_MODE_EGA && y + h > 200)
         return 0;
-    stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x, y, *art,
-          xor_pixels ? IndexBlend::Xor : IndexBlend::Copy, nullptr, h, 0, PRESENT_HEIGHT, !xor_pixels);
+    if (h && xor_pixels)
+        def::stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x, y, {art->pixels, art->width, h}, {.blend = IndexBlend::Xor});
+    else spill(p, x, y, *art, h);
     return 1;
 }
 
@@ -269,8 +293,7 @@ int present_masked(present* p, int x, int y, int sprite, int mask) {
     else if ((uint16_t)y >= 166)
         return 1;
     x = aligned_x(p, x);
-    stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x, y, *art, IndexBlend::Mask, msk, uint8_t(im->height),
-          p->mode == DATA_MODE_CGA ? 14 : 13, 166, true);
+    spill(p, x, y, *art, uint8_t(im->height), p->mode == DATA_MODE_CGA ? 14 : 13, 166, msk);
     return 1;
 }
 
@@ -358,8 +381,7 @@ int present_char(present* p, int x, int y, unsigned ch) {
         return 0;
     auto glyph = present_glyph(*p, p->mode, ch, p->text_inverse);
     p->page.glyph(p->mode, x, y, ch, p->text_inverse);
-    stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x * 8, y * 8, glyph, IndexBlend::Copy, nullptr, -1, 0,
-          PRESENT_HEIGHT, true);
+    spill(p, x * 8, y * 8, glyph, glyph.height);
     return 1;
 }
 
@@ -424,8 +446,7 @@ int present_picture(present* p, int x, int y, unsigned picture) {
     if (!im || !art || y < 0 || y + im->height > PRESENT_HEIGHT)
         return 0;
     x = aligned_x(p, x);
-    stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x, y, *art, IndexBlend::Copy, nullptr, im->height, 0,
-          PRESENT_HEIGHT, true);
+    spill(p, x, y, *art, im->height);
     return 1;
 }
 

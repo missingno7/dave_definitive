@@ -68,7 +68,8 @@ public:
                     throw std::runtime_error("Missing native XOR background");
                 const auto blend = mask ? def::IndexBlend::Mask :
                                    previous.id.slot >= 100 ? def::IndexBlend::Copy : def::IndexBlend::Xor;
-                def::stamp({under, w, h}, dx, dy, *base, blend, mask);
+                def::stamp({under, w, h}, dx, dy, {base->pixels, base->width, base->height},
+                           {.blend = blend, .mask = mask ? def::ByteView(mask->pixels) : def::ByteView{}});
             }
             if (cutout) continue;
             std::vector<std::uint8_t> mask(w * h);
@@ -88,8 +89,9 @@ public:
                     }
                 }
             if (!changed) continue;
-            def::stamp({under, w, h}, 0, 0, *art,
-                       stencil ? def::IndexBlend::Mask : def::IndexBlend::Xor, stencil);
+            def::stamp({under, w, h}, 0, 0, {art->pixels, art->width, art->height},
+                       {.blend = stencil ? def::IndexBlend::Mask : def::IndexBlend::Xor,
+                        .mask = stencil ? def::ByteView(stencil->pixels) : def::ByteView{}});
             // Keep at most one scratch texture per physical draw slot.
             auto& cache = cache_[slot];
             const auto key = (std::uint64_t{1} << 55) | slot;
