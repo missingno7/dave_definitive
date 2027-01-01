@@ -170,7 +170,6 @@ int data_decode_picfile(const uint8_t *blob, size_t blob_size, unsigned mode,
         return 0;
     }
     memset(picfile, 0, sizeof(*picfile));
-    memcpy(picfile->header, blob, DATA_PICFILE_HEADER_BYTES);
     picfile->picture_count = (size_t)(sprite_table_start - table_start) / PIC_ENTRY_SIZE;
     if (picfile->picture_count != DATA_PICFILE_PICTURE_COUNT) {
         data_set_error(error, error_size, "picfile has %zu pictures instead of 13", picfile->picture_count);
@@ -231,7 +230,6 @@ int data_decode_picfile(const uint8_t *blob, size_t blob_size, unsigned mode,
             picfile_clear(picfile);
             return 0;
         }
-        memcpy(picture->name, blob + entry + 8u, sizeof(picture->name));
         cursor += plane_bytes;
     }
     if ((size_t)(picture_start - base) + cursor != plane_size) {

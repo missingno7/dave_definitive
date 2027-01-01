@@ -3,36 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-int data_load_presentation_resources(const uint8_t *packed, size_t packed_size,
-                                     const uint8_t *egadave, size_t egadave_size,
-                                     struct data_presentation *presentation,
-                                     struct data_constants *constants,
-                                     char *error, size_t error_size)
-{
-    uint8_t *exe = NULL;
-    size_t exe_size = 0u;
-    struct data_layout layout;
-    int ok;
-    if (presentation == NULL || constants == NULL) {
-        data_set_error(error, error_size, "presentation output or constants output is null");
-        return 0;
-    }
-    if (!data_prepare_image(packed, packed_size, &exe, &exe_size, &layout,
-                       error, error_size)) {
-        return 0;
-    }
-    if (!data_load_constants(exe, exe_size, layout.dgroup_paragraph,
-                             constants, error, error_size)) {
-        free(exe);
-        return 0;
-    }
-    ok = data_load_presentation_from_image(exe, exe_size, &layout, egadave,
-                                           egadave_size, presentation, constants,
-                                           error, error_size);
-    free(exe);
-    return ok;
-}
-
 int data_load_all(const uint8_t *packed, size_t packed_size,
                   const uint8_t *egadave, size_t egadave_size,
                   struct data_bundle *bundle,

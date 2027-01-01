@@ -28,7 +28,7 @@ int data_decode_sounds(const uint8_t *blob, size_t blob_size,
     size_t count;
     size_t cursor;
     size_t i;
-    if (blob == NULL || sounds == NULL || blob_size < SOUND_HEADER_SIZE ||
+    if (blob == NULL || sounds == NULL || blob_size < SOUND_HEADER_SIZE + SOUND_ENTRY_SIZE ||
         memcmp(blob, "SPK\0", 4u) != 0) {
         data_set_error(error, error_size, "not a valid SPK sound bank");
         return 0;
@@ -47,9 +47,7 @@ int data_decode_sounds(const uint8_t *blob, size_t blob_size,
         return 0;
     }
     memset(sounds, 0, sizeof(*sounds));
-    sounds->bank_size = total;
     sounds->sound_count = count;
-    memcpy(sounds->reserved, blob + 8u, sizeof(sounds->reserved));
     cursor = (size_t)first;
     for (i = 0u; i < count; ++i) {
         size_t entry = SOUND_HEADER_SIZE + SOUND_ENTRY_SIZE * i;
@@ -106,7 +104,6 @@ int data_decode_sounds(const uint8_t *blob, size_t blob_size,
         data_soundbank_free(sounds);
         return 0;
     }
-    sounds->zero_padding = blob_size - (size_t)total;
     for (i = (size_t)total; i < blob_size; ++i) {
         if (blob[i] != 0u) {
             data_set_error(error, error_size, "SPK segment padding is not zero");

@@ -34,34 +34,22 @@ struct data_image {
     uint8_t kind;
     uint8_t *pixels;
     size_t pixel_count;
-    uint8_t *unread_tail;
-    size_t unread_tail_count;
 };
 
 struct data_tileset {
-    uint8_t *rle_output;       /* output of the original 0x7ED4 decoder */
-    size_t rle_output_size;
-    uint8_t *source_bytes;     /* original pre-compression source (codec view) */
-    size_t source_size;
-    uint8_t *encoder_overread;
-    size_t encoder_overread_size;
-    size_t rle_input_used;
     struct data_image *resources;
     size_t resource_count;
 };
 
 struct data_palette {
     uint8_t rgb[256][3];
-    size_t colour_count;
 };
 
 struct data_picture {
     struct data_image image;
-    char name[8];
 };
 
 struct data_picfile {
-    uint8_t header[DATA_PICFILE_HEADER_BYTES];
     uint8_t *font_pixels;     /* 16 columns x 8 rows of 8x8 glyphs */
     size_t font_pixel_count;
     struct data_picture *pictures;
@@ -78,17 +66,13 @@ struct data_sound {
 };
 
 struct data_soundbank {
-    uint8_t reserved[8];
-    uint32_t bank_size;
     struct data_sound sounds[DATA_SOUND_COUNT];
     size_t sound_count;
-    size_t zero_padding;
 };
 
 /* Native, named views of the immutable DGROUP tables declared by DAVE.C,
  * CONFIG.C, HARDWARE.C and the semantic inventory. */
 struct data_constants {
-    int16_t g_jump_dy[47];
     int16_t g_spr_warp_left[3];
     int16_t g_spr_warp_right[3];
     int16_t g_spr_shot_b1[3];
@@ -101,22 +85,12 @@ struct data_constants {
     int16_t g_title_anim_tiles[12];
     int16_t g_status_row_len;
     int16_t g_status_tiles[24];
-    int16_t g_pickup_tile_ids[10];
-    int16_t g_pickup_points[10];
     int16_t g_spr_dave_front[3];
     int16_t g_mask_dave_front[3];
     int16_t g_spr_meter_label[3];
     int16_t g_spr_meter_bar[3];
     int16_t g_sprite_sets[13][3][4];
-    int8_t redraw_screen_logo_image[7][10];
-    int8_t level_complete_msg_image[3][35];
-    uint8_t init_game_once_default_scores_image[5][9];
-    uint8_t dave_c_strings[1618];
-    int16_t g_panel_rows[4];
-    int16_t g_panel_cols[4];
     int8_t g_scan_ascii[128];
-    uint8_t config_c_strings[861];
-    uint8_t hardware_c_strings[15];
     uint8_t BarPattern[32];
     uint8_t g_vga_palette[768];
 };
@@ -141,18 +115,10 @@ struct data_bundle {
 
 /* All decoders consume caller-owned byte buffers and perform no file I/O.
  * Outputs that own allocations are released with the matching free function. */
-int data_unpack_lzexe(const uint8_t *packed, size_t packed_size,
-                      uint8_t **unpacked, size_t *unpacked_size,
-                      char *error, size_t error_size);
 int data_load_logic(const uint8_t *packed, size_t packed_size,
                     struct resources *game, struct data_soundbank *sounds,
                     char *error, size_t error_size);
 void data_soundbank_free(struct data_soundbank *sounds);
-int data_load_presentation_resources(const uint8_t *packed, size_t packed_size,
-                                     const uint8_t *egadave, size_t egadave_size,
-                                     struct data_presentation *presentation,
-                                     struct data_constants *constants,
-                                     char *error, size_t error_size);
 int data_load_all(const uint8_t *packed, size_t packed_size,
                   const uint8_t *egadave, size_t egadave_size,
                   struct data_bundle *bundle,

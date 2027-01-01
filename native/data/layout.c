@@ -305,7 +305,6 @@ int data_load_constants(const uint8_t *exe, size_t exe_size,
 #define I8(field, ds, n) good = good && load_i8_array(exe, exe_size, base, (ds), (int8_t *)(void *)&(c)->field[0], (n))
 #define RAW(field, ds, n) good = good && copy_bytes(exe, exe_size, base, (ds), &(c)->field[0], (n))
     memset(c, 0, sizeof(*c));
-    I16(g_jump_dy, 0x00BAu, 47u);
     I16(g_spr_warp_left, 0x01BAu, 3u);
     I16(g_spr_warp_right, 0x01C0u, 3u);
     I16(g_spr_shot_b1, 0x01C6u, 3u);
@@ -319,22 +318,12 @@ int data_load_constants(const uint8_t *exe, size_t exe_size,
     good = good && load_i16_array(exe, exe_size, base, 0x0208u,
                                   &c->g_status_row_len, 1u);
     I16(g_status_tiles, 0x020Au, 24u);
-    I16(g_pickup_tile_ids, 0x023Au, 10u);
-    I16(g_pickup_points, 0x024Eu, 10u);
     I16(g_spr_dave_front, 0x0336u, 3u);
     I16(g_mask_dave_front, 0x033Cu, 3u);
     I16(g_spr_meter_label, 0x0342u, 3u);
     I16(g_spr_meter_bar, 0x0348u, 3u);
     I16(g_sprite_sets, 0x035Eu, 13u * 3u * 4u);
-    I8(redraw_screen_logo_image, 0x07D4u, 70u);
-    I8(level_complete_msg_image, 0x081Au, 105u);
-    RAW(init_game_once_default_scores_image, 0x0883u, 45u);
-    RAW(dave_c_strings, 0x08B0u, 1618u);
-    I16(g_panel_rows, 0x0F02u, 4u);
-    I16(g_panel_cols, 0x0F0Au, 4u);
     I8(g_scan_ascii, 0x0F12u, 128u);
-    RAW(config_c_strings, 0x0F92u, 861u);
-    RAW(hardware_c_strings, 0x131Eu, 15u);
     RAW(BarPattern, 0x1419u, 32u);
     RAW(g_vga_palette, 0x143Au, 768u);
 #undef I16

@@ -51,7 +51,6 @@ void data_image_free(struct data_image *image)
         return;
     }
     free(image->pixels);
-    free(image->unread_tail);
     memset(image, 0, sizeof(*image));
 }
 
@@ -78,168 +77,46 @@ int data_image_allocate(struct data_image *image, uint16_t width, uint16_t heigh
     return 1;
 }
 
-static int rle_decode_count(const uint8_t *src, size_t src_size, size_t count,
-                            uint8_t **output, size_t *output_size,
-                            size_t *input_used)
+/* RleExpandCore counts emitted bytes separately from the write position.
+ * At a bank boundary the next block writes from the preceding paragraph.
+ * In the original VGA bank this overwrites the extra byte the encoder emitted. */
+static uint8_t *expand_tileset(const uint8_t *src, size_t size, size_t count)
 {
-    uint8_t *decoded;
-    size_t capacity;
-    size_t length = 0u;
-    size_t position = 0u;
-    if (count > RLE_OUTPUT_LIMIT || count > SIZE_MAX - 130u) {
-        return 0;
-    }
-    capacity = count + 130u;
-    decoded = (uint8_t *)malloc(capacity == 0u ? 1u : capacity);
-    if (decoded == NULL) {
-        return 0;
-    }
-    while (length < count) {
-        uint8_t control;
-        size_t amount;
-        if (position >= src_size) {
-            free(decoded);
-            return 0;
-        }
-        control = src[position];
-        if (control >= 0x80u) {
-            amount = (size_t)control - 0x7Fu;
-            if (position + 1u > src_size || amount > src_size - position - 1u ||
-                amount > capacity - length) {
-                free(decoded);
-                return 0;
-            }
-            memcpy(decoded + length, src + position + 1u, amount);
-            position += amount + 1u;
-        } else {
-            amount = (size_t)control + 3u;
-            if (position + 1u >= src_size || amount > capacity - length) {
-                free(decoded);
-                return 0;
-            }
-            memset(decoded + length, src[position + 1u], amount);
-            position += 2u;
-        }
-        length += amount;
-    }
-    *output = decoded;
-    *output_size = length;
-    *input_used = position;
-    return 1;
-}
+    enum { BANK_END = 0xFF00, PARAGRAPH = 16, MAX_PACKET = 130 };
+    if (count > RLE_OUTPUT_LIMIT)
+        return NULL;
+    uint8_t *tiles = malloc(count + MAX_PACKET);
+    if (!tiles)
+        return NULL;
 
-static int bytes_are_zero(const uint8_t *bytes, size_t count)
-{
-    size_t i;
-    for (i = 0u; i < count; ++i) {
-        if (bytes[i] != 0u) {
-            return 0;
+    size_t read = 0, emitted = 0, write = 0, bank = 0;
+    while (emitted < count) {
+        if (write - bank >= BANK_END) {
+            write -= write % PARAGRAPH;
+            bank = write;
         }
+        if (read == size)
+            goto truncated;
+        const uint8_t control = src[read++];
+        const int literal = control >= 0x80u;
+        const size_t amount = literal ? control - 0x7Fu : control + 3u;
+        const size_t payload = literal ? amount : 1u;
+        if (payload > size - read)
+            goto truncated;
+        if (literal)
+            memcpy(tiles + write, src + read, amount);
+        else
+            memset(tiles + write, src[read], amount);
+        read += payload;
+        write += amount;
+        emitted += amount;
     }
-    return 1;
-}
+    if (write >= count)
+        return tiles;
 
-static int recover_source(const uint8_t *segment, size_t segment_size,
-                          size_t input_used, uint8_t **source, size_t *source_size)
-{
-    uint8_t *decoded = NULL;
-    size_t length = 0u;
-    size_t capacity = 0u;
-    size_t position = 4u;
-    int ended = 0;
-
-    while (position < segment_size) {
-        uint8_t control = segment[position];
-        size_t amount;
-        size_t new_length;
-        if (control >= 0x80u) {
-            amount = (size_t)control - 0x7Fu;
-            if (amount > segment_size - position - 1u) {
-                free(decoded);
-                return 0;
-            }
-            if (length > SIZE_MAX - amount) {
-                free(decoded);
-                return 0;
-            }
-            new_length = length + amount;
-            if (new_length > capacity) {
-                size_t next = (capacity == 0u) ? 8192u : capacity;
-                uint8_t *grown;
-                while (next < new_length) {
-                    if (next > SIZE_MAX / 2u) {
-                        free(decoded);
-                        return 0;
-                    }
-                    next *= 2u;
-                }
-                grown = (uint8_t *)realloc(decoded, next);
-                if (grown == NULL) {
-                    free(decoded);
-                    return 0;
-                }
-                decoded = grown;
-                capacity = next;
-            }
-            memcpy(decoded + length, segment + position + 1u, amount);
-            length = new_length;
-            position += amount + 1u;
-        } else {
-            amount = (size_t)control + 3u;
-            if (position + 1u >= segment_size || length > SIZE_MAX - amount) {
-                free(decoded);
-                return 0;
-            }
-            new_length = length + amount;
-            if (new_length > capacity) {
-                size_t next = (capacity == 0u) ? 8192u : capacity;
-                uint8_t *grown;
-                while (next < new_length) {
-                    if (next > SIZE_MAX / 2u) {
-                        free(decoded);
-                        return 0;
-                    }
-                    next *= 2u;
-                }
-                grown = (uint8_t *)realloc(decoded, next);
-                if (grown == NULL) {
-                    free(decoded);
-                    return 0;
-                }
-                decoded = grown;
-                capacity = next;
-            }
-            memset(decoded + length, segment[position + 1u], amount);
-            length = new_length;
-            position += 2u;
-        }
-        if (position >= 4u && position - 4u >= input_used &&
-            bytes_are_zero(segment + position, segment_size - position)) {
-            ended = 1;
-            break;
-        }
-    }
-    if (!ended) {
-        free(decoded);
-        return 0;
-    }
-    /* The linked encoder normalises its source pointer at 0xFF00. Its stream
-     * therefore contains the source byte at that address twice. Undo each
-     * insertion to recover the original resource container. */
-    {
-        size_t at = 0xFF00u;
-        while (at < length) {
-            memmove(decoded + at, decoded + at + 1u, length - at - 1u);
-            length -= 1u;
-            if (at > SIZE_MAX - 0xFF00u) {
-                break;
-            }
-            at += 0xFF00u;
-        }
-    }
-    *source = decoded;
-    *source_size = length;
-    return 1;
+truncated:
+    free(tiles);
+    return NULL;
 }
 
 static int parse_tileset_resources(const uint8_t *data, size_t data_size,
@@ -330,12 +207,10 @@ static int parse_tileset_resources(const uint8_t *data, size_t data_size,
             height = data_u16(data + start + 2u);
             padded = ((size_t)width + pixels_per_byte - 1u) / pixels_per_byte * pixels_per_byte;
             if (padded > UINT16_MAX ||
-                !size_multiply(padded, (size_t)height, &pixel_bytes) ||
-                (pixel_bytes * (size_t)bpp) % 8u != 0u) {
+                !size_multiply(padded / pixels_per_byte, height, &pixel_bytes)) {
                 data_set_error(error, error_size, "sprite resource %zu has invalid geometry", i);
                 goto fail;
             }
-            pixel_bytes = pixel_bytes * (size_t)bpp / 8u;
             if (pixel_bytes > end - start - 4u) {
                 data_set_error(error, error_size, "sprite resource %zu is shorter than its dimensions", i);
                 goto fail;
@@ -351,16 +226,6 @@ static int parse_tileset_resources(const uint8_t *data, size_t data_size,
                            stored_width, stored_height, bpp, images[i].pixels)) {
             data_set_error(error, error_size, "failed decoding pixels for resource %zu", i);
             goto fail;
-        }
-        if (pixel_start + pixel_bytes < end) {
-            size_t tail = end - pixel_start - pixel_bytes;
-            images[i].unread_tail = (uint8_t *)malloc(tail);
-            if (images[i].unread_tail == NULL) {
-                data_set_error(error, error_size, "out of memory retaining sprite tail");
-                goto fail;
-            }
-            memcpy(images[i].unread_tail, data + pixel_start + pixel_bytes, tail);
-            images[i].unread_tail_count = tail;
         }
     }
     free(offsets);
@@ -381,54 +246,21 @@ int data_decode_rle_tileset(const uint8_t *segment, size_t segment_size,
                             unsigned bpp, struct data_tileset *tileset,
                             char *error, size_t error_size)
 {
-    uint32_t wanted32;
-    uint8_t *output = NULL;
-    size_t output_size = 0u;
-    size_t input_used = 0u;
-    uint8_t *source = NULL;
-    size_t source_size = 0u;
-    if (segment == NULL || tileset == NULL || segment_size < 4u) {
-        data_set_error(error, error_size, "compressed tileset segment is too short");
+    if (!segment || !tileset || segment_size < 4u || (bpp != 2u && bpp != 8u)) {
+        data_set_error(error, error_size, "invalid compressed tileset input");
         return 0;
     }
-    wanted32 = data_u32(segment);
-    if (!rle_decode_count(segment + 4u, segment_size - 4u, (size_t)wanted32,
-                          &output, &output_size, &input_used) ||
-        !recover_source(segment, segment_size, input_used, &source, &source_size)) {
-        free(output);
+    const size_t count = data_u32(segment);
+    uint8_t *source = expand_tileset(segment + 4u, segment_size - 4u, count);
+    if (!source) {
         data_set_error(error, error_size, "invalid or truncated tileset RLE stream");
         return 0;
     }
-    if (source_size < (size_t)wanted32) {
-        free(output);
-        free(source);
-        data_set_error(error, error_size, "recovered tileset source is shorter than its declared length");
-        return 0;
-    }
     memset(tileset, 0, sizeof(*tileset));
-    tileset->rle_output = output;
-    tileset->rle_output_size = output_size;
-    tileset->source_bytes = source;
-    tileset->source_size = source_size;
-    tileset->encoder_overread_size = source_size - (size_t)wanted32;
-    if (tileset->encoder_overread_size != 0u) {
-        tileset->encoder_overread = (uint8_t *)malloc(tileset->encoder_overread_size);
-        if (tileset->encoder_overread == NULL) {
-            data_set_error(error, error_size, "out of memory retaining tileset encoder over-read");
-            data_tileset_free(tileset);
-            return 0;
-        }
-        memcpy(tileset->encoder_overread, source + (size_t)wanted32,
-               tileset->encoder_overread_size);
-    }
-    tileset->rle_input_used = input_used;
-    if (!parse_tileset_resources(source, (size_t)wanted32, bpp,
-                                 &tileset->resources, &tileset->resource_count,
-                                 error, error_size)) {
-        data_tileset_free(tileset);
-        return 0;
-    }
-    return 1;
+    const int ok = parse_tileset_resources(source, count, bpp, &tileset->resources,
+                                           &tileset->resource_count, error, error_size);
+    free(source);
+    return ok;
 }
 
 static int decode_planar(const uint8_t *chunk, size_t chunk_size,
@@ -514,7 +346,6 @@ int data_decode_ega(const uint8_t *blob, size_t blob_size,
         uint16_t stored_width;
         uint16_t stored_rows;
         size_t header_bytes;
-        size_t pixel_count;
         size_t planar_bytes;
         if (size == EGA_FIXED_TILE_BYTES) {
             width = 16u;
@@ -541,18 +372,14 @@ int data_decode_ega(const uint8_t *blob, size_t blob_size,
             header_bytes = 4u;
             images[i].kind = DATA_IMAGE_SPRITE;
         }
-        if (!data_image_allocate(&images[i], width, height, stored_width, stored_rows,
-                            images[i].kind) ||
-            !size_multiply((size_t)stored_width, (size_t)stored_rows, &pixel_count) ||
-            !size_multiply((size_t)stored_width / 8u, 4u, &planar_bytes) ||
-            !size_multiply(planar_bytes, (size_t)stored_rows, &planar_bytes) ||
+        if (!size_multiply((size_t)stored_width / 8u * 4u, stored_rows, &planar_bytes) ||
             planar_bytes != size - header_bytes ||
+            !data_image_allocate(&images[i], width, height, stored_width, stored_rows, images[i].kind) ||
             !decode_planar(blob + start + header_bytes, planar_bytes,
                            stored_width, stored_rows, 4u, images[i].pixels)) {
             data_set_error(error, error_size, "invalid planar pixels in EGA resource %zu", i);
             goto fail;
         }
-        (void)pixel_count;
     }
     free(offsets);
     *images_out = images;
@@ -588,12 +415,9 @@ static void load_palettes(struct data_presentation *presentation,
         {0xFFu, 0xFFu, 0x55u}, {0xFFu, 0xFFu, 0xFFu}
     };
     memcpy(presentation->palettes[DATA_MODE_CGA].rgb, cga, sizeof(cga));
-    presentation->palettes[DATA_MODE_CGA].colour_count = 4u;
     memcpy(presentation->palettes[DATA_MODE_EGA].rgb, ega, sizeof(ega));
-    presentation->palettes[DATA_MODE_EGA].colour_count = 16u;
     memcpy(presentation->palettes[DATA_MODE_VGA].rgb, constants->g_vga_palette,
            sizeof(constants->g_vga_palette));
-    presentation->palettes[DATA_MODE_VGA].colour_count = 256u;
 }
 
 int data_load_presentation_from_image(const uint8_t *exe, size_t exe_size,
@@ -648,9 +472,6 @@ void data_tileset_free(struct data_tileset *tileset)
     if (tileset == NULL) {
         return;
     }
-    free(tileset->rle_output);
-    free(tileset->source_bytes);
-    free(tileset->encoder_overread);
     if (tileset->resources != NULL) {
         for (i = 0u; i < tileset->resource_count; ++i) {
             data_image_free(&tileset->resources[i]);

@@ -438,11 +438,3 @@ int data_unpack_internal(const uint8_t *packed, size_t packed_size,
     *unpacked_size = result_size;
     return 1;
 }
-
-int data_unpack_lzexe(const uint8_t *packed, size_t packed_size,
-                      uint8_t **unpacked, size_t *unpacked_size,
-                      char *error, size_t error_size)
-{
-    return data_unpack_internal(packed, packed_size, unpacked, unpacked_size,
-                                error, error_size);
-}

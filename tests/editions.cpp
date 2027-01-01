@@ -1,6 +1,6 @@
 extern "C" {
 #define _Static_assert static_assert
-#include "data.h"
+#include "internal.h"
 #undef _Static_assert
 }
 
@@ -10,6 +10,7 @@ extern "C" {
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -23,9 +24,59 @@ struct Bundle {
     data_bundle data{};
     ~Bundle() { data_bundle_free(&data); }
 };
+
+void check_decoder_edges() {
+    // One 256x255 VGA sprite. The packet crossing the decoder's bank
+    // boundary emits a spare byte at 0xff00 before the next packet overwrites it.
+    constexpr std::size_t boundary = 0xff00;
+    std::vector<uint8_t> source(12 + 256 * 255);
+    source[0] = 1;   // resource count
+    source[4] = 8;   // first resource offset
+    source[9] = 1;   // width, little-endian 0x0100
+    source[10] = 255;
+    for (std::size_t i = 12; i < source.size(); ++i)
+        source[i] = uint8_t(i % 113);
+    auto emitted = source;
+    emitted.insert(emitted.begin() + boundary, 239);
+    std::vector<uint8_t> compressed;
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        compressed.push_back(uint8_t(source.size() >> shift));
+    for (std::size_t at = 0; at < emitted.size();) {
+        const auto end = at <= boundary ? boundary + 1 : emitted.size();
+        const auto run = at == 0 ? 1u : std::min<std::size_t>(128, end - at);
+        compressed.push_back(uint8_t(127 + run));
+        compressed.insert(compressed.end(), emitted.begin() + at, emitted.begin() + at + run);
+        at += run;
+    }
+    compressed.push_back(128); // the game stops before this incomplete packet
+    struct Tileset {
+        data_tileset data{};
+        ~Tileset() { data_tileset_free(&data); }
+    } tileset;
+    char error[256]{};
+    if (!data_decode_rle_tileset(compressed.data(), compressed.size(), 8, &tileset.data, error, sizeof error))
+        throw std::runtime_error(error);
+    if (tileset.data.resource_count != 1)
+        throw std::runtime_error("Expected one synthetic tileset resource");
+    const auto& sprite = tileset.data.resources[0];
+    if (sprite.width != 256 || sprite.height != 255 ||
+        !std::equal(source.begin() + 12, source.end(), sprite.pixels, sprite.pixels + sprite.pixel_count))
+        throw std::runtime_error("VGA expansion lost the paragraph overwrite");
+
+    const uint8_t short_bank[16] = {'S', 'P', 'K', 0, 16};
+    data_soundbank sounds{};
+    if (data_decode_sounds(short_bank, sizeof short_bank, &sounds, error, sizeof error)) {
+        data_soundbank_free(&sounds);
+        throw std::runtime_error("Accepted a speaker header without a directory");
+    }
+}
 }
 
 int main(int argc, char** argv) try {
+    if (argc == 2 && std::string_view(argv[1]) == "--synthetic") {
+        check_decoder_edges();
+        return 0;
+    }
     if (argc != 3) throw std::runtime_error("Expected the packed and unpacked data folders");
     const auto packed = std::filesystem::path(argv[1]);
     const auto unpacked = std::filesystem::path(argv[2]);
