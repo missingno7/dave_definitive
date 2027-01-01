@@ -44,7 +44,7 @@ void observe(void* context, const game* state, const frame_output* output, std::
             trace.log << "S " << tick << ' ' << output->sounds[i] << '\n';
 }
 
-void check_scene(client::Window& window, std::uint64_t& replacements) {
+void check_scene(client::Window& window, std::uint64_t& replacements, bool pack_probe) {
     auto& s = *window.session;
     window.scene.publish(s);
     window.render_level({0, 0, 320, 200});
@@ -68,7 +68,7 @@ void check_scene(client::Window& window, std::uint64_t& replacements) {
         window.elapsed = s.period() * 0.5;
         std::vector<def::InspectedPart> parts;
         window.render_level({0, 0, 320, 200}, &parts);
-        if (!def::PackUsage::active()) for (const auto& part : parts) {
+        if (!pack_probe) for (const auto& part : parts) {
             const auto& obj = part.object;
             const auto count = obj.animation && obj.animation->clip == GameScene::explosion_clip(s.screen.mode)
                                    ? 12 : 4;
@@ -95,12 +95,9 @@ int main(int argc, char** argv) try {
     Options opt;
     opt.data = argv[1];
     if (argc == 5) opt.pack_dirs.emplace_back(argv[4]);
-    const auto* report = std::getenv("DEF_PACK_USAGE");
-    std::optional<def::PackUsage> usage;
-    if (report) {
-        usage.emplace();
-        if (const auto* probe = std::getenv("DEF_PACK_PROBE")) opt.pack_dirs = {probe};
-    }
+    const auto catalog_report = def::catalog_report_path();
+    const auto* probe = catalog_report.empty() ? nullptr : std::getenv("DEF_PACK_PROBE");
+    if (probe) opt.pack_dirs = {probe};
     opt.frames = UINT32_MAX;
     def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO};
     client::Window window(opt);
@@ -117,7 +114,6 @@ int main(int argc, char** argv) try {
     constexpr SDL_Scancode map[] = {SDL_SCANCODE_SPACE, SDL_SCANCODE_RIGHT, SDL_SCANCODE_PAGEUP,
         SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_LALT, SDL_SCANCODE_LCTRL,
         SDL_SCANCODE_DOWN, SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_RETURN};
-    const auto catalog_report = def::catalog_report_path();
     std::optional<def::PackCatalog> catalog;
     std::optional<def::CatalogAudit> audit;
     std::optional<def::SceneSnapshot> previous_scene;
@@ -150,11 +146,11 @@ int main(int argc, char** argv) try {
             Trace trace{session->screen, log, pixels, retrace};
             session->observer = observe;
             session->observer_context = &trace;
-            session->step(input, true, usage && !opt.pack_dirs.empty());
+            session->step(input, true, probe != nullptr);
             session->observer = nullptr;
             session->observer_context = nullptr;
             keyboard.consume(session->out);
-            check_scene(window, replacements);
+            check_scene(window, replacements, probe != nullptr);
             if (audit) {
                 auto scene = dave_catalog_scene(*session, window.scene, *catalog);
                 for (unsigned i = 0; i < session->out.n_sounds; ++i) {
@@ -207,7 +203,6 @@ int main(int argc, char** argv) try {
         if (!replacements) throw std::runtime_error("No HD draws");
         std::cout << "Checked " << replacements << " HD submissions during playback\n";
     }
-    if (usage) usage->report(report, dave_pack(*session, true));
     if (audit) if (const auto status = audit->finish(catalog_report)) return status;
     return log && pixels ? 0 : 1;
 } catch (const std::exception& e) {
