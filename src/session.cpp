@@ -36,13 +36,13 @@ Assets::Assets(const fs::path& dir, const fs::path& path) {
         throw std::runtime_error(error);
 }
 
-Session::Session(const fs::path& dir, settings cfg, const fs::path& path, bool render_pcm)
+Session::Session(const fs::path& dir, NativeSettings cfg, const fs::path& path, bool render_pcm)
     : Assets(dir, path),
       Simulation(data.game, data.presentation.sounds, cfg, scores.empty() ? nullptr : bytes(scores)),
       speaker(render_pcm ? sound_create(&data.presentation.sounds, rate) : nullptr, sound_destroy),
       art_(import_art(data.presentation)) {
     if ((render_pcm && !speaker) ||
-        !present_init(&screen, data, unsigned(cfg.video_mode - 1), &art_))
+        !present_init(&screen, data, unsigned(config.video_mode - 1), &art_))
         throw std::runtime_error("Native presentation initialization failed");
     // All indexed art now lives in the catalog. Keep the borrowed speaker bank alive.
     const auto bank = data.presentation.sounds;

@@ -17,22 +17,24 @@ public:
         held = {};
         keyboard_clear(&keys);
     }
-    void event(SDL_KeyboardEvent e, int source) {
-        if (!e.down) {
-            held.release(source, [&](auto code) {
-                e.scancode = code;
-                keyboard_event(&keys, &e);
-            });
-        } else if (e.repeat) {
-            if (held[source][0] == e.scancode)
-                keyboard_event(&keys, &e);
-        } else {
-            held.press(source, {e.scancode}, [&](auto) { keyboard_event(&keys, &e); });
+    void key(SDL_Scancode code, int source, bool down, bool repeat = false, SDL_Keymod mod = SDL_KMOD_NONE) {
+        if (!down)
+            held.release(source, [&](auto released) { keyboard_key(&keys, released, false, mod); });
+        else if (code > SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT) {
+            if (repeat) {
+                if (held[source][0] == code)
+                    keyboard_key(&keys, code, true, mod);
+            } else {
+                held.press(source, {code}, [&](auto) { keyboard_key(&keys, code, true, mod); });
+            }
         }
+    }
+    void event(const SDL_KeyboardEvent& e, int source) {
+        key(e.scancode, source, e.down, e.repeat, e.mod);
     }
     void disconnect(int slot) {
         for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; ++i)
-            event({}, SDL_SCANCODE_COUNT + slot * SDL_GAMEPAD_BUTTON_COUNT + i);
+            key(SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_COUNT + slot * SDL_GAMEPAD_BUTTON_COUNT + i, false);
     }
     frame_input sample(const settings& cfg) const {
         frame_input in{};

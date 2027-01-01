@@ -95,11 +95,11 @@ int main(int argc, char** argv) try {
     Options exact_opts = base_opts;
     exact_opts.pack_dirs = {changes, original};
     client::Window exact(exact_opts, changes / ".");
-    CHECK(exact.pack_layers.size() == 2 && !exact.has_pack());
+    CHECK(exact.pack_layers.size() == 2 && !exact.has_pack_art() && !exact.session->has_pack_audio());
     Options changed_opts = base_opts;
     changed_opts.pack_dirs = {changes};
     client::Window custom(changed_opts, original);
-    CHECK(custom.pack_layers.size() == 2 && custom.has_pack());
+    CHECK(custom.pack_layers.size() == 2 && custom.has_pack_art() && custom.session->has_pack_audio());
 
     const auto broken = work / "broken";
     CHECK(fs::create_directories(broken / "layer-2"));
@@ -115,7 +115,7 @@ int main(int argc, char** argv) try {
     recovering.pack_dirs = {original};
     for (const auto& installed : {work / "missing", manifest / "not-a-directory", empty, broken}) {
         client::Window recovered(recovering, installed);
-        CHECK(recovered.pack_layers.size() == 1 && !recovered.has_pack());
+        CHECK(recovered.pack_layers.size() == 1 && !recovered.has_pack_art() && !recovered.session->has_pack_audio());
     }
     recovering.pack_dirs = {broken};
     bool rejected = false;

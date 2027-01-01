@@ -15,9 +15,10 @@ The packed and the unpacked `DAVE.EXE` both work.
 | Ctrl / Alt | Fire / toggle the jetpack, once collected |
 | F1 / F2 | Help / original game configuration |
 | F9 / Esc | Pause / quit prompt |
-| F11 / F12 | Fullscreen / display, audio and touch settings |
+| F10 / F12 | System menu |
+| F11 / Alt+Enter | Fullscreen |
 
-Use **F12** to switch artwork and interpolation independently. See [controls and settings](docs/DEVELOPMENT.md#controls-and-settings) for gamepad and touch input.
+Use **F10** and select Picture to switch artwork and interpolation independently. See [controls and settings](docs/DEVELOPMENT.md#controls-and-settings) for gamepad and touch input.
 
 ## Build from source
 
@@ -31,7 +32,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The Windows player build is in `latest/`. For Aqueduct HD, put the optional pack in `hd` beside the program and select its artwork in F12. See the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
+The Windows player build is in `latest/`. For Aqueduct HD, put the optional pack in `hd` beside the program and enable Pack artwork in Picture. See the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
 
 ## Preview status
 

@@ -8,7 +8,9 @@ struct keyboard {
     uint16_t pending;
 };
 void keyboard_clear(struct keyboard *keyboard);
-void keyboard_event(struct keyboard *keyboard, const SDL_KeyboardEvent *event);
+uint8_t keyboard_scan(SDL_Scancode code);
+SDL_Scancode keyboard_scancode(uint8_t scan);
+void keyboard_key(struct keyboard *keyboard, SDL_Scancode code, bool down, SDL_Keymod mod);
 void keyboard_sample(const struct keyboard *keyboard, const struct settings *settings,
                      struct frame_input *input);
 #endif

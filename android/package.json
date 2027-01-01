@@ -3,8 +3,7 @@
   "name": "Dave Definitive",
   "cmake_version": "project\\(\\s*dave_definitive\\s+VERSION\\s+(\\d+\\.\\d+\\.\\d+)",
   "notices": ["LICENSE"],
-  "private_files": ["DAVE.CFG",
-      "DSCORES.DAV", "dave.cfg"],
+  "private_files": ["DAVE.CFG", "DSCORES.DAV", "settings.json"],
   "licence": {"terms": "MIT for the integration and tooling. Reconstruction and artwork have separate terms stated in LICENSE.", "notice": "LICENSE"},
   "android": {
     "debug_only": true,
@@ -36,7 +35,7 @@
       "DSCORES.DAV",
       "EGADAVE.DAV"
     ],
-    "game_window": "Dave Definitive  |  F12 Options",
+    "game_window": "Dave Definitive  |  F10 Menu",
     "data_window": "Dave game data",
     "player_smoke": [
       "--frames",

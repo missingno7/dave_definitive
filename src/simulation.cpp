@@ -5,9 +5,10 @@ extern "C" {
 #include "level_probe.h"
 }
 
-Simulation::Simulation(const resources& resources, const data_soundbank& sounds, settings cfg,
+Simulation::Simulation(const resources& resources, const data_soundbank& sounds, NativeSettings cfg,
                        const std::uint8_t* scores)
-    : resources_(&resources), sound_(sound_create(&sounds, 48000), sound_destroy), config(cfg) {
+    : resources_(&resources), sound_(sound_create(&sounds, 48000), sound_destroy), settings_(cfg),
+      config(std::holds_alternative<settings>(settings_) ? std::get<settings>(settings_) : *std::get<settings*>(settings_)) {
     if (!sound_)
         throw std::runtime_error("Cannot initialize the game's logical sound clock");
     game_init(&state, resources_, scores, &out);

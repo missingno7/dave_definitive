@@ -2,7 +2,7 @@
 
 This optional VGA pack uses a 128 × 128 illustration for each 16 × 16 map cell. The game still owns the collision map, pose selection, pickup timing and score. The pack contains no DOS program, maps, music or game data.
 
-Put the optional Aqueduct pack in `hd` beside `dave_definitive.exe`. Select VGA, HD artwork and interpolation from F12. HD art has its own saved Linear or Nearest preference.
+Put the optional Aqueduct pack in `hd` beside `dave_definitive.exe`. Select VGA in the classic F2 panel. Enable Pack artwork and Interpolation in the system menu's Picture page. Pack artwork has its own image filter.
 
 ## Build and verify
 

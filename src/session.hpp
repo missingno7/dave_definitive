@@ -51,7 +51,7 @@ public:
     present screen{};
     const def::IndexedCatalog& art() const { return art_; }
     const data_soundbank& sounds() const { return data.presentation.sounds; }
-    Session(const fs::path& data, settings cfg, const fs::path& scores, bool render_pcm);
+    Session(const fs::path& data, NativeSettings cfg, const fs::path& scores, bool render_pcm);
     void pack_sounds(std::span<const def::PackLayer> layers);
     bool has_pack_audio() const { return has_replacement_sounds; }
     std::span<const int16_t> step(frame_input input, bool audible = true, bool use_pack = false);

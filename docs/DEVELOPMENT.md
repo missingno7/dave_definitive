@@ -9,23 +9,23 @@ The rules run as C11 without SDL, graphics or the original executable running. T
 
 ## Controls and settings
 
-For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `game_data` beside the executable. Installation leaves game files out. The original directory is read-only. An existing `DSCORES.DAV` can seed the score table. Normal play writes scores, control settings and presentation options under the SDL user preferences directory for Definitive/Dave.
+For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `game_data` beside the executable. The client reads the original directory. An existing `DSCORES.DAV` can seed the score table. Normal play writes scores and `settings.json` in the SDL preferences folder for Definitive/Dave. The first run with the system menu starts with default settings.
 
-Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 configures controls, sound and video, F9 pauses and Esc opens the game's quit prompt. F11 or Alt+Enter toggles fullscreen. F12 opens the output menu with filters, interpolation, HD art, stereo, mute and display scale. Display scale defaults to Fit, which preserves the 4:3 image while using the largest available window area. Integer keeps the logical image dimensions at whole-number multiples when the window permits. Stretch fills the output area. This menu pauses game time. Muting the host leaves native sound timing intact.
+Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 opens the classic control panel, F9 pauses and Esc opens the game's quit prompt. F10 or F12 opens the system menu and pauses game time. F11 toggles fullscreen, as does Alt+Enter outside the system menu. The system menu edits the same original keyboard and speaker values as F2. Use F2 to switch the original video adapter.
 
-Gamepads map to default keys. Use the D-pad for directions, the south button for Up, west for Ctrl, east for Alt, north for Enter and Start for the output menu. On a touch screen, drag from the left side to steer. Up jumps. Hold Fire to start, then move to leave the blinking start position. Menu opens the host options. Use Touch controls or F2 inside these options to move or resize controls. Saving a layout persists it in the SDL preferences directory.
+Use the D-pad for directions, south for Up, west for Ctrl, east for Alt, north for Enter and Start for the system menu by default. On touchscreens, drag the stick to steer, tap Jump and hold Fire to start. Tap Menu to open the system menu. Use Touch layout or F2 inside the system menu to edit the controls.
 
-Space or Fire leaves the ending. At the initials prompt, use the physical keyboard, the touch grid or the gamepad. Move with the D-pad, select with south, delete with east and confirm with Start. The virtual keyboard waits for the game's cursor to accept each press. Original F-key dialogs still use keyboard shortcuts. Physical controllers and touch hardware have not been tested with this build.
+Space or Fire leaves the ending. At the initials prompt, use the physical keyboard, the touch grid or the gamepad. Move with the D-pad, select with south, delete with east and confirm with north. The virtual keyboard waits for the game's cursor to accept each press. Original F-key dialogs still use keyboard shortcuts.
 
-Enable **Stereo** in F12 or pass `--stereo` to position effects at their logical screen coordinates. The default is mono. Global sounds stay centered. A sound only changes position when its tone starts. Ignored requests have no effect.
+Enable **Directional sound** in Sound or pass `--stereo` to position effects at their logical screen coordinates. Global sounds stay centered. Output mute leaves original speaker timing intact.
 
 ## Presentation
 
 The desktop default is the original indexed VGA picture at 4:3 with Fit scaling and the Nearest filter. Interpolation and HD art start off. This repository has no Android app. Both rendering paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. The scene draws the HUD independently of camera motion. With HD enabled and a pack for the active display mode, it also draws the title, menus, help, level transitions, warp, ending and scores. The window applies each retrace's ordered visual commands to the indexed picture so it can switch output modes immediately. The 4:3 view and collision coordinates stay fixed.
 
-The session can step without applying visual commands. The headless player uses that path unless a frame dump was requested. The window prepares the picture bounds, options, touch editor and initials geometry before input. Painting uses those bounds. The enhanced renderer uses the engine's pixel placement for texture import and native actor masks. SDL scales and blends the finished pack textures.
+The session can step without applying visual commands. The headless player uses that path unless a frame dump was requested. The window lays out the picture, system menu and initials grid before input. The enhanced renderer uses the engine's pixel placement for texture import and native actor masks.
 
-Install a pack beside the executable as `hd/pack.json`. A damaged installed pack is skipped. Use `--pack DIR` to enable explicit layers, which load after the installed pack and report load errors. F12 switches packed art and sound. HD art defaults to linear sampling.
+Install a pack beside the executable as `hd/pack.json`. A damaged installed pack is skipped. Use `--pack DIR` to add explicit layers after the installed pack. The Picture and Sound pages control pack artwork and replacement sounds. Pack artwork defaults to the Linear filter.
 
 Run `--export-pack DIR` to make a private reference catalog. Each declaration has a stable name, such as `vga/pickup/crystal-blue`, and the corresponding logical bounds. Run `--check-pack DIR` before using or sharing a pack. The scene composes native XOR and partial-mask sprites over indexed art. An overlap with a replacement uses a cutout.
 
@@ -60,6 +60,8 @@ $env:SDL_RENDER_DRIVER='software'
 The SDL and logic-only runners replay held keys and same-time down/up pairs. The latter runs `dave_logic` with only rules and speaker data from `DAVE.EXE`. Both check 17 fields, wait positions and sound requests. The SDL runner also compares indexed images at tick boundaries, palettes when available, ordered top-level draws and selected arguments. It checks the normal 320 × 200 SDL picture readback against the indexed output after every input sample.
 
 With `DAVE_LEVEL1` and SDL, `presentation_independence` compares state, timing and ordered sounds across draw cadences, interpolation, mute, audio backlog, HUD omission and a generated pack. The level 1 replay and seeded initials entry use raw SDL events. One replay runs through the window's delta loop. The normal SDL loop also checks the recording's idle prefix after every frame.
+
+`sdl_system_menu` walks the menu rows with SDL events and reloads the edited settings, bindings and touch layout. It checks pause and resume inside the classic panel and saves pictures of every sheet and the editor in `menu-pictures` under the build directory.
 
 | DOS capture | Tick heads | VGA frames | Ordered draws | Retraces | Sound requests | Final score |
 |---|---:|---:|---:|---:|---:|---:|

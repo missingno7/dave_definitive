@@ -86,7 +86,7 @@ struct Pad {
         desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
         desc.nbuttons = 4;
         desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT) | (1u << SDL_GAMEPAD_BUTTON_WEST) |
-                           (1u << SDL_GAMEPAD_BUTTON_SOUTH) | (1u << SDL_GAMEPAD_BUTTON_START);
+                           (1u << SDL_GAMEPAD_BUTTON_SOUTH) | (1u << SDL_GAMEPAD_BUTTON_NORTH);
         desc.name = "Dave replay pad";
         id = SDL_AttachVirtualJoystick(&desc);
         require(id != 0, SDL_GetError());
@@ -137,7 +137,7 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
     require(w.audio.available(), "SDL dummy audio unavailable");
     if (variant.packed)
         require(w.has_pack_art() && w.session->has_pack_audio(), "Generated pack replacements missing");
-    w.muted = variant.muted;
+    w.values.muted = variant.muted;
     w.display.set_vsync(false);
     w.display.set_window_size(320, 240);
     const auto window = SDL_GetWindowID(w.display.window());
@@ -237,7 +237,7 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
             finger(window, SDL_EVENT_FINGER_UP, 41, .05f, .36f);
             pad.button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true);
             pad.button(SDL_GAMEPAD_BUTTON_SOUTH, true);
-            pad.button(SDL_GAMEPAD_BUTTON_START, true);
+            pad.button(SDL_GAMEPAD_BUTTON_NORTH, true);
             entered = true;
         }
         before_events();

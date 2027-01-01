@@ -1,4 +1,4 @@
-#include "window.hpp"
+#include "system_menu.hpp"
 #include <chrono>
 
 #define CHECK(expr)                                                                                          \
@@ -47,16 +47,6 @@ int main(int argc, char** argv) {
             fs::remove_all(directory, ec);
         }
     } fixture{directory};
-    const auto legacy_config = fixture.directory / "dave.cfg";
-    constexpr std::string_view legacy =
-        "DAVE_CONFIG 1\r\nvideo 2\r\nsound 0\r\nkeys 1 2 3 4 5 6 7 8 9 10\r\n";
-    CHECK(def::write_text_file_atomic(legacy_config, legacy).status == def::TextWriteStatus::Written);
-    auto cfg = client::load_config(legacy_config);
-    CHECK(cfg.video_mode == 2 && cfg.sound_enabled == 0 && cfg.keys[0] == 1 && cfg.keys[9] == 10);
-    cfg.keys[9] = 127;
-    CHECK(client::save_config(legacy_config, cfg));
-    const auto reloaded = client::load_config(legacy_config);
-    CHECK(reloaded.video_mode == 2 && reloaded.sound_enabled == 0 && std::ranges::equal(reloaded.keys, cfg.keys));
     {
         settings native{};
         settings_default(&native);
@@ -88,12 +78,7 @@ int main(int argc, char** argv) {
     {
         client::Window keyboard(opt);
         keyboard.frame(100000000);
-        SDL_KeyboardEvent space{};
-        space.scancode = SDL_SCANCODE_SPACE;
-        space.down = true;
-        keyboard.key(space, int(space.scancode));
-        space.down = false;
-        keyboard.key(space, int(space.scancode));
+        menu_test::key(keyboard, SDL_SCANCODE_SPACE);
         keyboard.frame(150000000);
         CHECK(keyboard.session->state.mode == MODE_PLAY);
     }
@@ -160,12 +145,12 @@ int main(int argc, char** argv) {
     const auto pad_menu_step = w.session->steps;
     CHECK(SDL_SetJoystickVirtualButton(joystick, 1, true));
     pump_device_events();
-    CHECK(w.menu && w.session->steps == pad_menu_step);
+    CHECK(w.system.paused() && w.session->steps == pad_menu_step);
     CHECK(SDL_SetJoystickVirtualButton(joystick, 1, false));
     pump_device_events();
     CHECK(SDL_SetJoystickVirtualButton(joystick, 2, true));
     pump_device_events();
-    CHECK(!w.menu);
+    CHECK(!w.system.paused());
     CHECK(SDL_SetJoystickVirtualButton(joystick, 2, false));
     pump_device_events();
 
@@ -195,24 +180,24 @@ int main(int argc, char** argv) {
     physical.key.down = false;
     w.event(physical);
     CHECK(w.controls.sample(w.session->config).dir == DIR_NONE);
-    CHECK(w.frame_scale == def::FrameScale::fit);
-    CHECK(w.hd);
+    CHECK(w.values.frame_scale == def::FrameScale::fit);
+    CHECK(w.values.hd);
     SDL_Event finger{};
     finger.type = SDL_EVENT_FINGER_DOWN;
     finger.tfinger.windowID = SDL_GetWindowID(w.display.window());
     finger.tfinger.touchID = 1;
     finger.tfinger.fingerID = 123;
     const auto area = w.ui.output();
-    w.touch.project(area, w.ui.safe(), def::fit_frame(area, 320, 240, 1.0, w.frame_scale));
+    w.update_layout();
     const auto center = [&](std::size_t control) {
-        const auto box = w.touch.bounds(control);
+        const auto box = w.system.control_bounds(control == 4 ? def::sdl::menu_control : client::touch_controls[control].id);
         return std::pair{(box.x + box.w * .5f) / area.w, (box.y + box.h * .5f) / area.h};
     };
     const auto [menu_x, menu_y] = center(4);
     finger.tfinger.x = menu_x;
     finger.tfinger.y = menu_y;
     w.event(finger);
-    CHECK(w.menu);
+    CHECK(w.system.paused());
     const auto touch_menu_step = w.session->steps;
     w.frame(200000000);
     CHECK(w.session->steps == touch_menu_step);
@@ -223,7 +208,7 @@ int main(int argc, char** argv) {
     close_menu.key.scancode = SDL_SCANCODE_ESCAPE;
     close_menu.key.down = true;
     w.event(close_menu);
-    CHECK(!w.menu);
+    CHECK(!w.system.paused());
     close_menu.type = SDL_EVENT_KEY_UP;
     close_menu.key.down = false;
     w.event(close_menu);
@@ -254,7 +239,7 @@ int main(int argc, char** argv) {
     contact(SDL_EVENT_FINGER_UP, 41, .28f, .65f);
     CHECK(touch_sample().dir == DIR_NONE);
     // Select the player's frame before the first scene draw caches its art.
-    w.hd = false;
+    w.values.hd = false;
     auto press = [&](SDL_Scancode key, bool down) {
         SDL_Event e{};
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
@@ -267,12 +252,10 @@ int main(int argc, char** argv) {
         press(key, false);
     };
     w.frame(100000000);
-    const def::Box touch_area{0, 0, 320, 240};
-    w.touch.project(touch_area, touch_area, touch_area);
-    const auto fire = w.touch.bounds(3);
-    w.touch.pointer({def::sdl::Phase::down, 40, fire.x + fire.w / 2, fire.y + fire.h / 2, true}, false);
+    const auto fire = w.system.control_bounds("fire");
+    w.touch.pointer({def::sdl::Phase::down, 40, fire.x + fire.w / 2, fire.y + fire.h / 2, true});
     w.frame(150000000);
-    w.touch.pointer({def::sdl::Phase::up, 40, fire.x + fire.w / 2, fire.y + fire.h / 2, true}, false);
+    w.touch.pointer({def::sdl::Phase::up, 40, fire.x + fire.w / 2, fire.y + fire.h / 2, true});
     CHECK(w.session->state.mode == MODE_PLAY);
     auto initial = w.session->state.dave.x;
     press(SDL_SCANCODE_RIGHT, true);
@@ -280,7 +263,7 @@ int main(int argc, char** argv) {
         w.frame(150000000);
     CHECK(w.session->state.dave.x > initial);
     CHECK(w.audio.stats().pushed_frames > 0);
-    CHECK(w.scene.ready() && !w.hd && !w.interpolate);
+    CHECK(w.scene.ready() && !w.values.hd && !w.values.interpolate);
 
     const unsigned mode = w.session->screen.mode;
     const int player_id = w.session->screen.player_image;
@@ -300,7 +283,7 @@ int main(int argc, char** argv) {
     w.session->out = {};
     w.session->out.spawned_explosions = 1;
     w.scene.publish(*w.session);
-    w.hd = true;
+    w.values.hd = true;
     w.render_level({0, 0, 320, 200});
     auto pixel = [&](int x, int y) {
         const auto frame = def::sdl::read_pixels(w.display.renderer());
@@ -319,11 +302,11 @@ int main(int argc, char** argv) {
     CHECK(pixel(80 + int(explosion_size.width / 2), 80 + int(explosion_size.height / 2)) ==
           (def::Color{20, 220, 60, 255}));
     CHECK(explosion.life == 103);
-    w.hd = false;
+    w.values.hd = false;
     w.render_level({0, 0, 320, 200});
     CHECK(pixel(80 + int(explosion_size.width / 2), 80 + int(explosion_size.height / 2)) !=
           (def::Color{20, 220, 60, 255}));
-    w.hd = true;
+    w.values.hd = true;
 
     auto sample = w.scene.sample(0, false);
     auto player = std::find_if(sample.objects.begin(), sample.objects.end(),
@@ -358,7 +341,7 @@ int main(int argc, char** argv) {
         auto* renderer = w.display.renderer();
         CHECK(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255));
         CHECK(SDL_RenderClear(renderer));
-        w.sprites.draw(without_player, {0, 0, 320, 200}, {320, 200}, w.active_filter(), w.hd,
+        w.sprites.draw(without_player, {0, 0, 320, 200}, {320, 200}, w.active_filter(), w.values.hd,
                        w.session->screen.palettes[mode]);
         return pixel(edge_x, edge_y);
     };
@@ -389,44 +372,44 @@ int main(int argc, char** argv) {
     };
     CHECK(marker_visible());
     CHECK(w.active_filter() == def::Filter::Linear);
-    w.choose(1);
-    CHECK(w.active_filter() == def::Filter::Nearest);
-    w.choose(1);
-    w.choose(5);
-    CHECK(w.active_filter() == def::Filter::Nearest);
-    CHECK(!w.hd && !marker_visible());
-    const auto now = w.session->steps;
     tap(SDL_SCANCODE_F12);
-    w.frame(500000000);
-    CHECK(w.menu && w.session->steps == now && w.controls.sample(w.session->config).dir == DIR_NONE);
-    tap(SDL_SCANCODE_DOWN);
-    tap(SDL_SCANCODE_RIGHT);
-    CHECK(w.filter == def::Filter::Linear);
-    tap(SDL_SCANCODE_DOWN);
-    tap(SDL_SCANCODE_RETURN);
-    CHECK(w.muted);
-    tap(SDL_SCANCODE_DOWN);
-    tap(SDL_SCANCODE_DOWN);
-    tap(SDL_SCANCODE_RETURN);
-    CHECK(w.interpolate);
-    tap(SDL_SCANCODE_DOWN);
-    tap(SDL_SCANCODE_RETURN);
-    CHECK(w.hd && marker_visible());
-    CHECK(!w.spatial);
-    tap(SDL_SCANCODE_DOWN);
-    tap(SDL_SCANCODE_RETURN);
-    CHECK(w.spatial && w.audio.channels() == 2);
-    tap(SDL_SCANCODE_DOWN);
-    tap(SDL_SCANCODE_RETURN);
-    CHECK(w.frame_scale == def::FrameScale::integer);
-    tap(SDL_SCANCODE_RETURN);
-    CHECK(w.frame_scale == def::FrameScale::stretch);
-    w.choose(2);
-    CHECK(!w.muted);
+    menu_test::activate(w, "settings");
+    menu_test::activate(w, "pack_filter");
+    CHECK(w.active_filter() == def::Filter::Nearest);
+    menu_test::activate(w, "pack_filter");
+    CHECK(w.active_filter() == def::Filter::Linear);
+    menu_test::activate(w, "pack_artwork");
+    CHECK(!w.values.hd && !marker_visible());
+    tap(SDL_SCANCODE_F12);
+    const auto now = w.session->steps;
+    press(SDL_SCANCODE_RIGHT, true);
+    tap(SDL_SCANCODE_F10);
+    w.frame(200000000);
+    CHECK(w.system.paused() && w.session->steps == now && w.controls.sample(w.session->config).dir == DIR_NONE);
+    menu_test::activate(w, "settings");
+    menu_test::activate(w, "filter");
+    CHECK(w.values.filter == def::Filter::Linear);
+    menu_test::activate(w, "interpolation");
+    CHECK(w.values.interpolate);
+    menu_test::activate(w, "pack_artwork");
+    CHECK(w.values.hd && marker_visible());
+    menu_test::activate(w, "scale");
+    CHECK(w.values.frame_scale == def::FrameScale::integer);
+    menu_test::activate(w, "scale");
+    CHECK(w.values.frame_scale == def::FrameScale::stretch);
+    menu_test::page(w, "sound");
+    menu_test::activate(w, "mute");
+    CHECK(w.values.muted);
+    CHECK(!w.values.spatial);
+    menu_test::activate(w, "directional_sound");
+    CHECK(w.values.spatial && w.audio.channels() == 2);
+    menu_test::activate(w, "mute");
+    CHECK(!w.values.muted);
     w.frame(50000000);
     tap(SDL_SCANCODE_ESCAPE);
+    tap(SDL_SCANCODE_ESCAPE);
     w.frame(1000000000);
-    CHECK(!w.menu && w.session->steps == now && w.controls.sample(w.session->config).key == 0);
+    CHECK(!w.system.paused() && w.session->steps == now && w.controls.sample(w.session->config).key == 0);
     w.frame(100000000);
     CHECK(w.session->steps > now);
     press(SDL_SCANCODE_LEFT, true);
@@ -436,46 +419,45 @@ int main(int argc, char** argv) {
     w.controls.event(e, SDL_SCANCODE_COUNT);
     w.controls.disconnect(0);
     CHECK(w.controls.sample(w.session->config).dir == DIR_W);
-    w.touch.project(touch_area, touch_area, touch_area);
     frame_input touched{};
-    w.touch.pointer({def::sdl::Phase::down, 43, 263, 178, false}, false);
+    w.touch.pointer({def::sdl::Phase::down, 43, 263, 178, false});
     touched.dir = DIR_NONE;
     w.touch.apply(touched);
     CHECK(!touched.jump);
-    w.touch.pointer({def::sdl::Phase::up, 43, 263, 178, false}, false);
-    w.touch.pointer({def::sdl::Phase::down, 44, 44, 180, true}, false);
-    w.touch.pointer({def::sdl::Phase::move, 44, 92, 180, true}, false);
+    w.touch.pointer({def::sdl::Phase::up, 43, 263, 178, false});
+    w.touch.pointer({def::sdl::Phase::down, 44, 44, 180, true});
+    w.touch.pointer({def::sdl::Phase::move, 44, 92, 180, true});
     touched = {};
     touched.dir = DIR_NONE;
     w.touch.apply(touched);
     CHECK(touched.dir == DIR_E);
-    w.touch.pointer({def::sdl::Phase::up, 44, 92, 180, true}, false);
+    w.touch.pointer({def::sdl::Phase::up, 44, 92, 180, true});
     touched = {};
     touched.dir = DIR_NONE;
     w.touch.apply(touched);
     CHECK(touched.dir == DIR_NONE);
-    const auto jetpack = w.touch.bounds(2);
-    w.touch.pointer({def::sdl::Phase::down, 45, jetpack.x + jetpack.w / 2, jetpack.y + jetpack.h / 2, true}, false);
+    const auto jetpack = w.system.control_bounds("jetpack");
+    w.touch.pointer({def::sdl::Phase::down, 45, jetpack.x + jetpack.w / 2, jetpack.y + jetpack.h / 2, true});
     touched = {};
     touched.dir = DIR_NONE;
     w.touch.apply(touched);
     CHECK(touched.jump);
-    w.touch.pointer({def::sdl::Phase::up, 45, jetpack.x + jetpack.w / 2, jetpack.y + jetpack.h / 2, true}, false);
+    w.touch.pointer({def::sdl::Phase::up, 45, jetpack.x + jetpack.w / 2, jetpack.y + jetpack.h / 2, true});
     {
         // One tap beside the buttons starts a game from the title, like any key. A tap on Menu does not.
         Options title = opt;
         title.frames = 100000;
         client::Window tablet(title);
-        const def::Box area{0, 0, 960, 600};
-        tablet.touch.project(area, area, area);
+        tablet.update_layout();
         for (int i = 0; i < 2000 && tablet.session->state.mode != MODE_TITLE; ++i) tablet.advance();
         CHECK(tablet.session->state.mode == MODE_TITLE);
-        const auto corner = tablet.touch.bounds(4);
+        const auto corner = tablet.system.control_bounds(def::sdl::menu_control);
         const auto finger = [&](def::sdl::Phase phase, int x, int y) {
-            tablet.touch.pointer({phase, 47, x, y, true}, false);
+            tablet.touch.pointer({phase, 47, x, y, true});
         };
-        finger(def::sdl::Phase::down, corner.x + corner.w / 2, corner.y + corner.h / 2);
-        finger(def::sdl::Phase::up, corner.x + corner.w / 2, corner.y + corner.h / 2);
+        menu_test::tap(tablet, corner);
+        CHECK(tablet.system.paused());
+        menu_test::key(tablet, SDL_SCANCODE_ESCAPE);
         CHECK(!tablet.touch.tapped());
         finger(def::sdl::Phase::down, 480, 200);
         finger(def::sdl::Phase::up, 480, 200);
@@ -483,17 +465,15 @@ int main(int argc, char** argv) {
         CHECK(tablet.session->state.mode == MODE_PLAY);
         CHECK(!tablet.touch.tapped());
     }
-    w.choose(9);
-    w.touch.pointer({def::sdl::Phase::down, 46, 950, 50, true}, true);
-    CHECK(w.touch.editing() && !w.touch.take_menu_request());
+    tap(SDL_SCANCODE_F10);
+    tap(SDL_SCANCODE_F2);
+    using Sheet = client::Window::SystemMenu::Sheet;
+    CHECK(w.system.sheet() == Sheet::touch);
     w.touch.clear();
-    CHECK(w.touch.editing() && !w.touch.take_menu_request());
-    const auto editor_safe = w.ui.safe();
-    const int cancel_x = editor_safe.x + editor_safe.w * 93 / 100;
-    const int cancel_y = editor_safe.y + editor_safe.h * 8 / 100;
-    w.touch.pointer({def::sdl::Phase::down, 46, cancel_x, cancel_y, true}, true);
-    w.touch.pointer({def::sdl::Phase::up, 46, cancel_x, cancel_y, true}, true);
-    CHECK(!w.touch.editing());
+    CHECK(w.system.sheet() == Sheet::touch);
+    menu_test::tap(w, w.system.tool_bounds(client::Window::SystemMenu::Tool::cancel));
+    CHECK(w.system.sheet() == Sheet::pause);
+    tap(SDL_SCANCODE_ESCAPE);
 
     SDL_Event lost{};
     lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
@@ -508,6 +488,14 @@ int main(int argc, char** argv) {
     game.score = 98765;
     for (int i = 0; i < 1200 && !w.entering_initials(); ++i) w.advance();
     CHECK(w.entering_initials() && w.initials.visible());
+    const auto initials_step = w.session->steps;
+    menu_test::tap(w, w.system.control_bounds(def::sdl::menu_control));
+    CHECK(w.system.paused());
+    w.frame(200000000);
+    tap(SDL_SCANCODE_F10);
+    w.frame(200000000);
+    CHECK(!w.system.paused() && w.session->steps == initials_step &&
+          w.entering_initials() && w.initials.visible());
     SDL_Event name_touch{};
     name_touch.type = SDL_EVENT_FINGER_DOWN;
     name_touch.tfinger.touchID = 1;
@@ -533,7 +521,7 @@ int main(int argc, char** argv) {
     escape.type = SDL_EVENT_KEY_DOWN;
     escape.key.scancode = SDL_SCANCODE_ESCAPE;
     w.event(escape);
-    pad(SDL_GAMEPAD_BUTTON_START);
+    pad(SDL_GAMEPAD_BUTTON_NORTH);
     for (int i = 0; i < 80 && w.entering_initials(); ++i) w.advance();
     CHECK(!w.entering_initials() && !w.initials.visible() && w.session->out.scores_dirty);
     CHECK(std::string_view(game.score_file[0].initials, 3) == "ACD");

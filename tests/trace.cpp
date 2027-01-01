@@ -65,8 +65,8 @@ void check_scene(client::Window& window, std::uint64_t& replacements, bool pack_
         }
     }
     if (!window.opt.pack_dirs.empty()) {
-        window.hd = true;
-        window.interpolate = true;
+        window.values.hd = true;
+        window.values.interpolate = true;
         window.elapsed = s.period() * 0.5;
         std::vector<def::InspectedPart> parts;
         window.render_level({0, 0, 320, 200}, &parts);
@@ -85,7 +85,7 @@ void check_scene(client::Window& window, std::uint64_t& replacements, bool pack_
             }
         }
         replacements += parts.size();
-        window.hd = window.interpolate = false;
+        window.values.hd = window.values.interpolate = false;
         window.elapsed = 0;
     }
 }
@@ -103,8 +103,8 @@ int main(int argc, char** argv) try {
     opt.frames = UINT32_MAX;
     def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO};
     client::Window window(opt);
-    window.hd = false;
-    window.frame_scale = def::FrameScale::stretch;
+    window.values.hd = false;
+    window.values.frame_scale = def::FrameScale::stretch;
     std::uint64_t replacements = 0;
     auto& session = window.session;
     log << "P";

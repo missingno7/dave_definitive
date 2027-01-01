@@ -21,9 +21,9 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     opts.frames = 100000;
     if (real_pack) opts.pack_dirs.push_back(pack_root);
     client::Window w(opts);
-    if (real_pack) w.hd = false;
-    CHECK(!w.hd && !w.interpolate && w.filter == def::Filter::Nearest &&
-          w.frame_scale == def::FrameScale::fit);
+    if (real_pack) w.values.hd = false;
+    CHECK(!w.values.hd && !w.values.interpolate && w.values.filter == def::Filter::Nearest &&
+          w.values.frame_scale == def::FrameScale::fit);
     auto& s = *w.session;
     auto& g = s.state;
     auto& p = s.screen;
@@ -44,7 +44,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         CHECK((w.ui.output() == def::Box{0, 0, 320, 240}));
     }
 
-    if (!verify_default) w.frame_scale = def::FrameScale::stretch;
+    if (!verify_default) w.values.frame_scale = def::FrameScale::stretch;
 
     // Test art is generated in a new private directory, never in the
     // installed pack. Register every observed page binding before first use.
@@ -100,10 +100,10 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         std::vector<def::InspectedPart> parts, hd;
         w.render_level(area, &parts);
         CHECK(!parts.empty());
-        w.hd = true;
+        w.values.hd = true;
         w.named_art[p.mode] = true;
         w.render_level(area, &hd);
-        w.hd = false;
+        w.values.hd = false;
         CHECK(hd.size() == parts.size());
         for (size_t i = 0; i < parts.size(); ++i) {
             const auto& a = parts[i].object;
@@ -472,50 +472,53 @@ void tablet_pictures(const fs::path& data, const fs::path& output) {
         const auto area = w.ui.output();
         CHECK((area == def::Box{0, 0, width, height}));
         const auto picture = w.draw_picture(area);
-        w.touch.project(area, w.ui.safe(), picture);
+        w.update_layout();
         for (std::size_t control = 1; control < 5; ++control) {
-            const auto box = w.touch.bounds(control);
+            const auto box = w.system.control_bounds(control == 4 ? def::sdl::menu_control : client::touch_controls[control].id);
             CHECK(box.w >= height / 12 && box.h >= height / 12);
             CHECK(box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height);
             CHECK(box.x + box.w <= picture.x || box.x >= picture.x + picture.w);
         }
-        const auto capture = [&](std::string_view pose, bool flying) {
+        const auto capture = [&](std::string_view pose) {
             w.draw_picture(area);
-            w.touch.draw(w.ui, flying);
+            w.paint_controls();
             const auto frame = def::sdl::read_pixels(w.display.renderer());
             CHECK(frame && frame->w == width && frame->h == height);
             const auto filename = output / ("dave-" + std::to_string(width) + "x" + std::to_string(height) + "-" +
                                             std::string(pose) + ".png");
             CHECK(SDL_SavePNG(frame.get(), reinterpret_cast<const char*>(filename.u8string().c_str())));
         };
-        capture("rest", false);
-        const auto jump = w.touch.bounds(1);
+        capture("rest");
+        const auto jump = w.system.control_bounds("jump");
         const int x = width / 4, y = 2 * height / 3, drag = height / 6;
         CHECK(picture.contains(x, y));
-        w.touch.pointer({def::sdl::Phase::down, 1, x, y, true}, false);
-        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y, true}, false);
+        w.touch.pointer({def::sdl::Phase::down, 1, x, y, true});
+        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y, true});
         frame_input input{};
         input.dir = DIR_NONE;
         w.touch.apply(input);
         CHECK(input.dir == DIR_E);
-        capture("right", false);
-        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y - drag, true}, false);
+        capture("right");
+        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y - drag, true});
         w.touch.apply(input);
         CHECK(input.dir == DIR_E);
         w.touch.apply(input, true);
         CHECK(input.dir == DIR_N);
         w.touch.apply(input, false, true);
         CHECK(input.dir == DIR_NE);
-        capture("up-right", true);
-        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y, true}, false);
+        const auto state = w.session->state.dave.state;
+        w.session->state.dave.state |= DAVE_JETPACK;
+        capture("up-right");
+        w.session->state.dave.state = state;
+        w.touch.pointer({def::sdl::Phase::move, 1, x + drag, y, true});
         const int jx = jump.x + jump.w / 2, jy = jump.y + jump.h / 2;
-        w.touch.pointer({def::sdl::Phase::down, 2, jx, jy, true}, false);
-        w.touch.pointer({def::sdl::Phase::up, 2, jx, jy, true}, false);
+        w.touch.pointer({def::sdl::Phase::down, 2, jx, jy, true});
+        w.touch.pointer({def::sdl::Phase::up, 2, jx, jy, true});
         w.touch.apply(input);
         CHECK(input.dir == DIR_NE && !input.jump); // Original Up jumps. The jump field toggles the jetpack.
         w.touch.apply(input);
         CHECK(input.dir == DIR_E);
-        w.touch.pointer({def::sdl::Phase::cancel, 1, x, y, true}, false);
+        w.touch.pointer({def::sdl::Phase::cancel, 1, x, y, true});
         input.dir = DIR_NONE;
         w.touch.apply(input);
         CHECK(input.dir == DIR_NONE);

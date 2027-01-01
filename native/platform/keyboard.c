@@ -62,28 +62,39 @@ static const char shifted[128] = {
 
 void keyboard_clear(struct keyboard *keyboard) { memset(keyboard, 0, sizeof *keyboard); }
 
-void keyboard_event(struct keyboard *keyboard, const SDL_KeyboardEvent *event)
+uint8_t keyboard_scan(SDL_Scancode code)
 {
-    unsigned code = (unsigned)event->scancode;
-    if (code >= SDL_SCANCODE_COUNT || !xt[code]) return;
-    unsigned scan = xt[code];
-    keyboard->down[scan] = event->down ? 1 : 0;
-    if (!event->down) return;
+    return (unsigned)code < SDL_SCANCODE_COUNT ? xt[code] : 0;
+}
+
+SDL_Scancode keyboard_scancode(uint8_t scan)
+{
+    for (int i = 0; scan && i < SDL_SCANCODE_COUNT; ++i)
+        if (xt[i] == scan) return (SDL_Scancode)i;
+    return SDL_SCANCODE_UNKNOWN;
+}
+
+void keyboard_key(struct keyboard *keyboard, SDL_Scancode code, bool down, SDL_Keymod mod)
+{
+    unsigned scan = keyboard_scan(code);
+    if (!scan) return;
+    keyboard->down[scan] = down;
+    if (!down) return;
     keyboard->pending = 0;
     if (scan == 29 || scan == 42 || scan == 54 || scan == 56 ||
         scan == 58 || scan == 69 || scan == 70) return;
     unsigned ascii = (unsigned char)plain[scan];
-    bool shift = (event->mod & SDL_KMOD_SHIFT) != 0;
+    bool shift = (mod & SDL_KMOD_SHIFT) != 0;
     if (ascii >= 'a' && ascii <= 'z') {
-        if (shift != ((event->mod & SDL_KMOD_CAPS) != 0)) ascii -= 'a' - 'A';
-        if (event->mod & SDL_KMOD_CTRL) ascii = (unsigned char)plain[scan] - 'a' + 1u;
+        if (shift != ((mod & SDL_KMOD_CAPS) != 0)) ascii -= 'a' - 'A';
+        if (mod & SDL_KMOD_CTRL) ascii = (unsigned char)plain[scan] - 'a' + 1u;
     } else if (shift && shifted[scan]) ascii = (unsigned char)shifted[scan];
     if (code >= SDL_SCANCODE_KP_1 && code <= SDL_SCANCODE_KP_PERIOD &&
-        code != SDL_SCANCODE_KP_ENTER && (event->mod & SDL_KMOD_NUM) && !shift) {
+        code != SDL_SCANCODE_KP_ENTER && (mod & SDL_KMOD_NUM) && !shift) {
         static const char digits[] = "1234567890.";
         ascii = (unsigned char)digits[code - SDL_SCANCODE_KP_1];
     }
-    if (event->mod & SDL_KMOD_ALT) ascii = 0;
+    if (mod & SDL_KMOD_ALT) ascii = 0;
     keyboard->pending = (uint16_t)((scan << 8) | ascii);
 }
 
