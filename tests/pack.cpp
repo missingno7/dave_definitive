@@ -47,7 +47,7 @@ int main(int argc, char** argv) try {
     Options base_opts;
     base_opts.data = argv[1];
     base_opts.frames = 0;
-    client::Window base(base_opts);
+    client::Window base(base_opts, std::nullopt);
     auto catalog = dave_pack(*base.session, true);
     CHECK(catalog.find("vga/pickup/crystal-blue") && catalog.find("sound/jump"));
     dave_pack_views(catalog, base_opts.data);
@@ -94,12 +94,37 @@ int main(int argc, char** argv) try {
 
     Options exact_opts = base_opts;
     exact_opts.pack_dirs = {changes, original};
-    client::Window exact(exact_opts);
-    CHECK(!exact.has_pack());
+    client::Window exact(exact_opts, changes / ".");
+    CHECK(exact.pack_layers.size() == 2 && !exact.has_pack());
     Options changed_opts = base_opts;
-    changed_opts.pack_dirs = {original, changes};
-    client::Window custom(changed_opts);
-    CHECK(custom.has_pack());
+    changed_opts.pack_dirs = {changes};
+    client::Window custom(changed_opts, original);
+    CHECK(custom.pack_layers.size() == 2 && custom.has_pack());
+
+    const auto broken = work / "broken";
+    CHECK(fs::create_directories(broken / "layer-2"));
+    def::export_pack(sample, broken / "layer-1");
+    using enum def::TextWriteStatus;
+    CHECK(def::write_text_file_atomic(broken / "pack-layers.txt", "layer-1\nlayer-2\n").status == Written);
+    const auto manifest = broken / "layer-2/pack.json";
+    CHECK(def::write_text_file_atomic(manifest, "{").status == Written);
+    const auto empty = work / "empty";
+    CHECK(fs::create_directory(empty));
+    CHECK(def::write_text_file_atomic(empty / "pack-layers.txt", "").status == Written);
+    Options recovering = base_opts;
+    recovering.pack_dirs = {original};
+    for (const auto& installed : {work / "missing", manifest / "not-a-directory", empty, broken}) {
+        client::Window recovered(recovering, installed);
+        CHECK(recovered.pack_layers.size() == 1 && !recovered.has_pack());
+    }
+    recovering.pack_dirs = {broken};
+    bool rejected = false;
+    try {
+        client::Window invalid(recovering, std::nullopt);
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    CHECK(rejected);
     bool different_picture = false, different_sound = false, non_silent = false;
     frame_input input{};
     input.dir = DIR_NONE;

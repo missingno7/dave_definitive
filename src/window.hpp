@@ -93,7 +93,7 @@ struct Window {
     def::Box picture_bounds{};
     bool quit{}, menu{}, muted{}, dirty{true}, skip_delta{};
 
-    explicit Window(const Options& options)
+    explicit Window(const Options& options, std::optional<fs::path> installed = def::sdl::installed_pack())
         : opt(options), persist(opt.frames == UINT64_MAX), touch(options.touch) {
         settings cfg{};
         if (persist) {
@@ -120,9 +120,6 @@ struct Window {
             }
         }
         const auto& pack_dirs = opt.pack_dirs;
-        const auto installed = def::sdl::installed_pack();
-        const bool use_installed = fs::exists(installed) &&
-            std::ranges::none_of(pack_dirs, [&](const auto& dir) { return fs::equivalent(dir, installed); });
         if (persist)
             touch.load(prefs / "touch-layout");
         spatial |= opt.stereo;
@@ -131,10 +128,13 @@ struct Window {
             cfg.video_mode = int16_t(opt.video);
         session = std::make_unique<Session>(opt.data, cfg, (persist ? prefs : opt.data) / "DSCORES.DAV",
                                             audio.available());
-        if (use_installed || !pack_dirs.empty()) {
+        if (installed || !pack_dirs.empty()) {
             faithful_art = std::make_unique<def::PackCatalog>(dave_pack(*session, true));
-            if (use_installed)
-                def::sdl::append_installed_pack(pack_layers, *faithful_art, "unknown name");
+            if (installed && std::ranges::none_of(pack_dirs, [&](const auto& dir) {
+                    std::error_code error;
+                    return fs::equivalent(dir, *installed, error);
+                }))
+                def::sdl::append_optional_pack(pack_layers, *faithful_art, *installed, "unknown name");
             def::sdl::append_pack_layers(pack_layers, *faithful_art, pack_dirs, "unknown name");
             constexpr std::string_view prefixes[]{"cga/", "ega/", "vga/"};
             for (const auto& [id, item] : faithful_art->items()) {
@@ -603,6 +603,12 @@ struct Window {
     }
 
     bool done() const { return quit || session->out.quit_requested || session->steps >= opt.frames; }
+
+    void run(auto observe_frame) {
+        def::sdl::run(display, life, stats, [&](const SDL_Event& e) { event(e); },
+                      [&](uint64_t delta) { frame(delta); observe_frame(); }, [&] { return done(); });
+    }
+
     void frame(uint64_t delta) {
         if (!menu && !skip_delta)
             elapsed += std::min(0.25, delta / 1.0e9);

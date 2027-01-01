@@ -25,7 +25,7 @@ The desktop default is the original indexed VGA picture at 4:3 with Fit scaling 
 
 The session can step without applying visual commands. The headless player uses that path unless a frame dump was requested. The window prepares the picture bounds, options, touch editor and initials geometry before input. Painting uses those bounds. The enhanced renderer uses the engine's pixel placement for texture import and native actor masks. SDL scales and blends the finished pack textures.
 
-Install a pack next to the executable as `hd/pack.json` with its media folders, or use `--pack DIR` to select another pack and enable it. Repeat the flag to add layers. F12 switches layered art and sounds. HD art starts with linear sampling and stores its filter separately.
+Install a pack beside the executable as `hd/pack.json`. A damaged installed pack is skipped. Use `--pack DIR` to enable explicit layers, which load after the installed pack and report load errors. F12 switches packed art and sound. HD art defaults to linear sampling.
 
 Run `--export-pack DIR` to make a private reference catalog. Each declaration has a stable name, such as `vga/pickup/crystal-blue`, and the corresponding logical bounds. Run `--check-pack DIR` before using or sharing a pack. The scene composes native XOR and partial-mask sprites over indexed art. An overlap with a replacement uses a cutout.
 
@@ -59,7 +59,7 @@ $env:SDL_RENDER_DRIVER='software'
 
 The SDL and logic-only runners replay held keys and same-time down/up pairs. The latter runs `dave_logic` with only rules and speaker data from `DAVE.EXE`. Both check 17 fields, wait positions and sound requests. The SDL runner also compares indexed images at tick boundaries, palettes when available, ordered top-level draws and selected arguments. It checks the normal 320 × 200 SDL picture readback against the indexed output after every input sample.
 
-With `DAVE_LEVEL1` and SDL, `presentation_independence` replays the level 1 recording through the window's raw SDL event path. It follows the route with a seeded score-entry sequence driven by raw pad and touch events. Each step compares the entire game state, settings, timing, input-consumption signals and ordered sound requests with their origins. Variants cover zero, one, three and seven pictures per step, an irregular cadence, fractional interpolation, host mute, a backed-up SDL dummy device, a picture without the HUD and a generated graphics and sound pack.
+With `DAVE_LEVEL1` and SDL, `presentation_independence` compares state, timing and ordered sounds across draw cadences, interpolation, mute, audio backlog, HUD omission and a generated pack. The level 1 replay and seeded initials entry use raw SDL events. One replay runs through the window's delta loop. The normal SDL loop also checks the recording's idle prefix after every frame.
 
 | DOS capture | Tick heads | VGA frames | Ordered draws | Retraces | Sound requests | Final score |
 |---|---:|---:|---:|---:|---:|---:|

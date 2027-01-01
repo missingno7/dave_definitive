@@ -1,6 +1,5 @@
 #include "window.hpp"
 #include <chrono>
-#include <cstring>
 #include <iostream>
 
 namespace {
@@ -51,7 +50,7 @@ struct Step {
 struct Variant {
     std::string_view name;
     unsigned pictures;
-    bool irregular{}, smooth{}, muted{}, stall{}, hud = true, packed{};
+    bool irregular{}, smooth{}, muted{}, stall{}, hud = true, packed{}, framed{};
 };
 
 void post(SDL_Event e) {
@@ -172,10 +171,17 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
     };
     const auto advance = [&] {
         poll();
-        for (; drawn < count();)
-            picture(.5 + .06 * drawn);
-        w.elapsed = 0;
-        w.advance(variant.pictures > 0 || variant.irregular);
+        if (variant.framed) {
+            const auto before = s.steps;
+            w.frame(std::uint64_t(s.period() * 1.0e9) + 1);
+            require(s.steps == before + 1, "The delta loop did not advance one retrace");
+            ++pictures;
+        } else {
+            for (; drawn < count();)
+                picture(.5 + .06 * drawn);
+            w.elapsed = 0;
+            w.advance(variant.pictures > 0 || variant.irregular);
+        }
         const Step actual(s);
         if (record) {
             expected.push_back(actual);
@@ -220,8 +226,7 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
             key(window, keys[i], false);
     poll();
 
-    // Enter the real score sequence with a known score. The first pointer arrives
-    // immediately after the initials prompt, before this retrace's picture.
+    // Send the first initials tap before the prompt is painted.
     s.state.seq = {};
     s.state.seq.program.pc = 2;
     s.state.score = 98765;
@@ -249,6 +254,33 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
     std::cout << variant.name << ": " << tick << " steps, " << pictures << " pictures, "
               << sounds << " sound requests, " << idle << " idle retraces\n";
 }
+
+void check_sdl_loop(const fs::path& data, std::span<const unsigned> samples, std::span<const Step> expected) {
+    const auto prefix = samples.first(32);
+    require(std::ranges::all_of(prefix, [](unsigned sample) { return sample == 0; }),
+            "Expected an idle recording prefix");
+    def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO};
+    Options opt;
+    opt.data = data;
+    opt.frames = prefix.size();
+    opt.touch = true;
+    client::Window w(opt);
+    w.display.set_vsync(false);
+    w.display.set_window_size(320, 240);
+    const Step initial(*w.session);
+    std::uint64_t previous = 0;
+    unsigned redraws = 0;
+    w.run([&] {
+        const auto step = w.session->steps;
+        require(step <= prefix.size(), "SDL loop advanced beyond the prefix");
+        require(Step(*w.session) == (step ? expected[step - 1] : initial),
+                "State or ordered sound requests changed in the SDL wrapper");
+        redraws += step == previous;
+        previous = step;
+    });
+    require(previous == prefix.size() && redraws, "SDL loop missed steps or redraws");
+    std::cout << "SDL wrapper: " << previous << " steps, " << redraws << " redraws between steps\n";
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -257,13 +289,14 @@ int main(int argc, char** argv) try {
     std::vector<unsigned> samples;
     for (unsigned sample; std::cin >> sample;)
         samples.push_back(sample);
-    require(!samples.empty(), "Missing recording");
+    require(samples.size() >= 32, "Missing recording");
     std::vector<Step> expected;
     expected.reserve(samples.size() + 600);
+    play(argv[1], argv[2], samples, Variant{"three pictures", 3}, expected);
+    check_sdl_loop(argv[1], samples, expected);
     for (const auto variant : {
-        Variant{"three pictures", 3},
         Variant{.name = "no picture, muted", .pictures = 0, .muted = true},
-        Variant{"one picture", 1},
+        Variant{.name = "one picture through the delta loop", .pictures = 1, .framed = true},
         Variant{"seven pictures", 7},
         Variant{.name = "irregular", .pictures = 0, .irregular = true},
         Variant{.name = "fractional", .pictures = 3, .smooth = true},
