@@ -31,6 +31,100 @@ static void paint_explosion(def::PackItem& item) {
             std::vector<def::Color>(item.width * item.height * 4, color)));
 }
 
+static void demo_input_cuts(Options opt) {
+    using namespace menu_test;
+    opt.frames = 10000;
+    client::Window w(opt, std::nullopt);
+    for (int i = 0; i < 3000 && w.session->state.mode != MODE_DEMO; ++i) w.advance();
+    CHECK(w.session->state.mode == MODE_DEMO);
+    const auto area = w.ui.output();
+    const auto corner = w.system.control_bounds(def::sdl::menu_control);
+    for (const auto& [stop, resume] : {std::pair{0u, 0u},
+         std::pair{Uint32(SDL_EVENT_WINDOW_FOCUS_LOST), Uint32(SDL_EVENT_WINDOW_FOCUS_GAINED)},
+         std::pair{Uint32(SDL_EVENT_WILL_ENTER_BACKGROUND), Uint32(SDL_EVENT_DID_ENTER_FOREGROUND)}}) {
+        SDL_Event held{};
+        held.type = SDL_EVENT_KEY_DOWN;
+        held.key.scancode = SDL_SCANCODE_RIGHT;
+        held.key.down = true;
+        w.event(held);
+        finger(w, SDL_EVENT_FINGER_DOWN, area.w / 3, area.h / 2);
+        CHECK(w.touch.tapped() && w.controls.sample(w.session->config).dir == DIR_E);
+        const auto step = w.session->steps;
+        SDL_Event event{};
+        if (stop) {
+            event.type = stop;
+            w.event(event);
+        } else {
+            tap(w, corner, 74);
+            CHECK(w.system.paused());
+        }
+        w.frame(200000000);
+        CHECK(w.session->steps == step);
+        if (resume) {
+            event.type = resume;
+            w.event(event);
+        } else key(w, SDL_SCANCODE_ESCAPE);
+        held.key.repeat = true;
+        w.event(held);
+        finger(w, SDL_EVENT_FINGER_UP, area.w / 3, area.h / 2);
+        CHECK(w.controls.sample(w.session->config).key == 0 &&
+              w.controls.sample(w.session->config).dir == DIR_NONE);
+        for (int i = 0; i < 32; ++i) w.advance();
+        CHECK(w.session->state.mode == MODE_DEMO);
+    }
+    tap(w, {area.w / 3, area.h / 2, 1, 1});
+    for (int i = 0; i < 60 && w.session->state.mode == MODE_DEMO; ++i) w.advance();
+    CHECK(w.session->state.mode == MODE_PLAY);
+}
+
+static void edited_touch(Options opt) {
+    using namespace menu_test;
+    using Menu = client::Window::SystemMenu;
+    opt.touch = true;
+    client::Window w(opt, std::nullopt);
+    const auto resize = [&](int width, int height) {
+        CHECK(SDL_SetWindowSize(w.display.window(), width, height));
+        SDL_Event event{};
+        event.type = SDL_EVENT_WINDOW_RESIZED;
+        w.event(event);
+        CHECK(w.ui.output().w == width && w.ui.output().h == height);
+    };
+    resize(1280, 720);
+    w.frame(100000000);
+    key(w, SDL_SCANCODE_SPACE);
+    w.frame(200000000);
+    CHECK(w.session->state.mode == MODE_PLAY);
+    w.system.open(Menu::Sheet::touch);
+    tap(w, w.system.control_bounds("fire"));
+    w.system.edit(Menu::Tool::toggle);
+    w.system.edit(Menu::Tool::fixed_stick);
+    w.system.edit(Menu::Tool::apply);
+    CHECK(!w.system.paused() && w.configuration.layout()->hidden(client::TouchControls::fire));
+    tap(w, w.system.control_bounds("fire"));
+    CHECK(!w.touch.held(client::TouchControls::fire));
+
+    const auto start = [&](SDL_FingerID id) {
+        const auto stick = w.system.control_bounds("move");
+        const auto x = stick.x + stick.w * .5f, y = stick.y + stick.h * .5f;
+        finger(w, SDL_EVENT_FINGER_DOWN, x, y, id);
+        finger(w, SDL_EVENT_FINGER_MOTION, x + stick.w / 2, y, id);
+        frame_input input{};
+        w.touch.apply(input);
+        CHECK(input.dir == DIR_E);
+    };
+    start(73);
+    resize(720, 1280);
+    const auto new_box = w.system.control_bounds("move");
+    const auto new_x = new_box.x + new_box.w / 2, new_y = new_box.y + new_box.h / 2;
+    finger(w, SDL_EVENT_FINGER_MOTION, new_x + new_box.w / 2, new_y);
+    CHECK(!w.touch.stick_view().active);
+    start(74);
+    finger(w, SDL_EVENT_FINGER_UP, new_x, new_y, 73);
+    CHECK(w.touch.stick_view().active);
+    finger(w, SDL_EVENT_FINGER_UP, new_x, new_y, 74);
+    CHECK(!w.touch.stick_view().active);
+}
+
 int main(int argc, char** argv) {
     if (argc != 2)
         return 2;
@@ -38,6 +132,8 @@ int main(int argc, char** argv) {
     Options opt;
     opt.data = argv[1];
     opt.frames = 300;
+    demo_input_cuts(opt);
+    edited_touch(opt);
     const fs::path directory = "test-hd-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     CHECK(fs::create_directory(directory));
     struct Fixture {
@@ -106,6 +202,26 @@ int main(int argc, char** argv) {
     device.gdevice.which = virtual_id;
     w.event(device);
     CHECK(w.pads.slot(virtual_id) >= 0);
+    CHECK(w.configuration.bindings().bind(BIND_FIRE, 1, def::sdl::left_trigger_button));
+    SDL_Event trigger{};
+    trigger.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    trigger.gaxis.which = virtual_id;
+    trigger.gaxis.axis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+    trigger.gaxis.value = 23000;
+    w.event(trigger);
+    CHECK(w.controls.sample(w.session->config).fire);
+    menu_test::key(w, SDL_SCANCODE_F10);
+    menu_test::key(w, SDL_SCANCODE_F10);
+    w.event(trigger);
+    CHECK(!w.controls.sample(w.session->config).fire);
+    trigger.gaxis.value = 0;
+    w.event(trigger);
+    trigger.gaxis.value = 23000;
+    w.event(trigger);
+    CHECK(w.controls.sample(w.session->config).fire);
+    trigger.gaxis.value = 0;
+    w.event(trigger);
+    CHECK(!w.controls.sample(w.session->config).fire);
     SDL_Joystick* joystick = SDL_OpenJoystick(virtual_id);
     CHECK(joystick);
     auto pump_device_events = [&] {
@@ -238,6 +354,23 @@ int main(int argc, char** argv) {
     CHECK(moving.dir == DIR_E && !moving.fire);
     contact(SDL_EVENT_FINGER_UP, 41, .28f, .65f);
     CHECK(touch_sample().dir == DIR_NONE);
+    contact(SDL_EVENT_FINGER_DOWN, 41, .15f, .65f);
+    contact(SDL_EVENT_FINGER_MOTION, 41, .28f, .65f);
+    contact(SDL_EVENT_FINGER_DOWN, 42, fire_x, fire_y);
+    CHECK(touch_sample().fire);
+    contact(SDL_EVENT_FINGER_UP, 41, .28f, .65f);
+    moving = touch_sample();
+    CHECK(moving.dir == DIR_NONE && moving.fire);
+    contact(SDL_EVENT_FINGER_UP, 42, fire_x, fire_y);
+    CHECK(!touch_sample().fire);
+    contact(SDL_EVENT_FINGER_DOWN, 41, fire_x, fire_y);
+    contact(SDL_EVENT_FINGER_DOWN, 42, fire_x, fire_y);
+    contact(SDL_EVENT_FINGER_MOTION, 41, .15f, .65f);
+    contact(SDL_EVENT_FINGER_UP, 42, fire_x, fire_y);
+    moving = touch_sample();
+    CHECK(moving.dir == DIR_NONE && moving.fire);
+    contact(SDL_EVENT_FINGER_UP, 41, .15f, .65f);
+    CHECK(!touch_sample().fire);
     // Select the player's frame before the first scene draw caches its art.
     w.values.hd = false;
     auto press = [&](SDL_Scancode key, bool down) {
@@ -452,18 +585,36 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 2000 && tablet.session->state.mode != MODE_TITLE; ++i) tablet.advance();
         CHECK(tablet.session->state.mode == MODE_TITLE);
         const auto corner = tablet.system.control_bounds(def::sdl::menu_control);
-        const auto finger = [&](def::sdl::Phase phase, int x, int y) {
-            tablet.touch.pointer({phase, 47, x, y, true});
-        };
+        tablet.values.touch = def::sdl::TouchControls::off;
         menu_test::tap(tablet, corner);
         CHECK(tablet.system.paused());
         menu_test::key(tablet, SDL_SCANCODE_ESCAPE);
         CHECK(!tablet.touch.tapped());
-        finger(def::sdl::Phase::down, 480, 200);
-        finger(def::sdl::Phase::up, 480, 200);
+        CHECK(!tablet.system.controls_shown());
+        menu_test::tap(tablet, {480, 200, 1, 1});
         for (int i = 0; i < 400 && tablet.session->state.mode != MODE_PLAY; ++i) tablet.advance();
         CHECK(tablet.session->state.mode == MODE_PLAY);
         CHECK(!tablet.touch.tapped());
+        menu_test::tap(tablet, {480, 200, 1, 1});
+        for (int i = 0; i < 50 && tablet.session->state.seq.wait_input.pc; ++i) tablet.advance();
+        CHECK(!tablet.session->state.seq.wait_input.pc);
+        menu_test::key(tablet, SDL_SCANCODE_F1);
+        for (int i = 0; i < 40 && !tablet.session->state.seq.menu.pc; ++i) tablet.advance();
+        CHECK(tablet.session->state.seq.menu.pc == 1 && tablet.session->state.seq.menu.i == 1);
+        menu_test::tap(tablet, {480, 200, 1, 1});
+        tablet.advance();
+        CHECK(tablet.session->state.seq.menu.pc == 1 && tablet.session->state.seq.menu.i == 2);
+        menu_test::key(tablet, SDL_SCANCODE_ESCAPE);
+        for (int i = 0; i < 50 && tablet.session->state.seq.menu.pc; ++i) tablet.advance();
+        CHECK(!tablet.session->state.seq.menu.pc);
+        for (auto dialog : {SDL_SCANCODE_F9, SDL_SCANCODE_F3}) {
+            menu_test::key(tablet, dialog);
+            for (int i = 0; i < 50 && tablet.session->state.seq.menu.pc != 3; ++i) tablet.advance();
+            CHECK(tablet.session->state.seq.menu.pc == 3);
+            menu_test::tap(tablet, {480, 200, 1, 1});
+            for (int i = 0; i < 100 && tablet.session->state.seq.menu.pc; ++i) tablet.advance();
+            CHECK(!tablet.session->state.seq.menu.pc && tablet.session->state.mode == MODE_PLAY);
+        }
     }
     tap(SDL_SCANCODE_F10);
     tap(SDL_SCANCODE_F2);
@@ -479,6 +630,9 @@ int main(int argc, char** argv) {
     lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
     w.event(lost);
     CHECK(w.controls.sample(w.session->config).dir == DIR_NONE);
+    lost.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    w.event(lost);
+    w.values.touch = def::sdl::TouchControls::off;
 
     // Drive the real score cursor through game_program_tick after a seeded loss.
     auto& game = w.session->state;
@@ -490,6 +644,11 @@ int main(int argc, char** argv) {
     CHECK(w.entering_initials() && !w.initials.visible());
     menu_test::tap(w, {w.ui.output().w / 2, w.ui.output().h / 3, 1, 1});
     CHECK(w.initials.visible());
+    SDL_Event abandoned{};
+    abandoned.type = SDL_EVENT_TEXT_INPUT;
+    abandoned.text.text = "Q";
+    w.event(abandoned);
+    CHECK(w.initials.next());
     const auto initials_step = w.session->steps;
     menu_test::tap(w, w.system.control_bounds(def::sdl::menu_control));
     CHECK(w.system.paused());
@@ -497,7 +656,7 @@ int main(int argc, char** argv) {
     tap(SDL_SCANCODE_F10);
     w.frame(200000000);
     CHECK(!w.system.paused() && w.session->steps == initials_step &&
-          w.entering_initials() && w.initials.visible());
+          w.entering_initials() && w.initials.visible() && !w.initials.next());
     SDL_Event name_touch{};
     name_touch.type = SDL_EVENT_FINGER_DOWN;
     name_touch.tfinger.touchID = 1;

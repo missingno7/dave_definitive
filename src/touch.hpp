@@ -14,27 +14,20 @@ public:
     enum Control { stick, jump, jetpack, fire, count };
 
     void layout(const def::TouchLayout& model, def::Box safe) {
-        std::array<def::Box, count> next{};
+        stick_box_ = model.screen(stick);
+        fixed_ = model.fixed_stick();
+        safe_ = safe;
         for (std::size_t i = 0; i < count; ++i) {
-            next[i] = model.screen(i);
             enabled_[i] = !model.hidden(i);
-            targets_[i] = def::touch::circle_in(next[i]);
+            targets_[i] = def::touch::circle_in(model.screen(i));
         }
-        if (next != boxes_ || safe != safe_ || fixed_ != model.fixed_stick()) {
-            boxes_ = next;
-            safe_ = safe;
-            fixed_ = model.fixed_stick();
-            pad_.reset();
-            pad_.set_stick(targets_[stick]);
-        }
+        pad_.set_stick(targets_[stick]);
     }
 
-    void pointer(const def::sdl::Pointer& event, bool shown = true) {
+    void pointer(const def::sdl::Pointer& event) {
         using def::sdl::Phase;
         if (!event.finger) return;
-        tapped_ |= event.phase == Phase::down;
-        if (!shown) return;
-        const auto area = fixed_ ? boxes_[stick] : def::touch::thumb_side(safe_, targets_[stick].x);
+        const auto area = fixed_ ? stick_box_ : def::touch::thumb_side(safe_, targets_[stick].x);
         switch (event.phase) {
         case Phase::down: {
             auto buttons = enabled_;
@@ -50,9 +43,10 @@ public:
     }
 
     bool tapped() const { return tapped_; }
+    void tap_picture() { tapped_ = true; }
     bool held(std::size_t control) const { return pad_.held(control); }
     void forget_tap() { tapped_ = false; }
-    void clear() { pad_.reset(); }
+    void clear() { pad_.reset(); tapped_ = false; }
     def::touch::StickView stick_view() const { return pad_.stick_view(); }
 
     void apply(frame_input& sample, bool can_climb = false, bool flying = false) {
@@ -72,7 +66,7 @@ public:
 
 private:
     def::touch::Pad<count> pad_;
-    std::array<def::Box, count> boxes_{};
+    def::Box stick_box_{};
     std::array<def::touch::Circle, count> targets_{};
     std::array<bool, count> enabled_{};
     def::Box safe_{};

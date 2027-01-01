@@ -1,0 +1,7 @@
+file(READ "${package}" manifest)
+string(JSON count LENGTH "${manifest}" android arguments)
+string(JSON option GET "${manifest}" android arguments 0)
+string(JSON folder GET "${manifest}" android arguments 1)
+if(NOT count EQUAL 2 OR NOT option STREQUAL "--data-dir" OR NOT folder STREQUAL "{files}/gamedata")
+    message(FATAL_ERROR "The Android launcher must pass only the imported game data folder")
+endif()

@@ -112,6 +112,9 @@ if(BUILD_TESTING)
         add_test(NAME sound_wait COMMAND sound_wait "${DAVE_DATA}")
     endif()
     if(DAVE_SDL)
+        add_test(NAME android_launch_preferences COMMAND "${CMAKE_COMMAND}"
+            "-Dpackage=${CMAKE_CURRENT_SOURCE_DIR}/android/package.json"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/android.cmake")
         if(DAVE_DATA)
             add_test(NAME sdl_playback COMMAND dave_definitive --data-dir "${DAVE_DATA}" --frames 120)
             add_executable(window_test tests/interactive.cpp)

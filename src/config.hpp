@@ -29,6 +29,7 @@ inline constexpr std::array fields{
     standard_field<Standard::filter, &Values::filter, Values>(),
     [] {
         auto item = standard_field<Standard::filter, &Values::pack_filter, Values>();
+        item.standard = Standard::custom;
         item.field.key = "pack_filter";
         item.field.number = def::SettingNumber::choices_of(std::span(def::filter_keys).first(2));
         return item;
@@ -52,7 +53,6 @@ inline constexpr std::array fields{
 
 inline constexpr std::array touch_controls{
     def::sdl::TouchControl{"move", "Move", true, .25f, def::TouchShape::round, true},
-    // Keep the action buttons in the gutter on a 16:10 tablet.
     def::sdl::TouchControl{"jump", "Jump"},
     def::sdl::TouchControl{"jetpack", "Jetpack"},
     def::sdl::TouchControl{"fire", "Fire"},
@@ -92,7 +92,9 @@ public:
         return row;
     }
     bool bind(std::size_t i, std::size_t, SDL_Scancode code) {
-        native_->keys[i] = keyboard_scan(code);
+        const auto scan = keyboard_scan(code);
+        if (!scan) return false;
+        settings_bind_key(native_, int(i), scan);
         return true;
     }
     bool unbind_key(std::size_t i, std::size_t) {
@@ -107,13 +109,20 @@ public:
         if (rows.size() != count) return false;
         std::array<ActionBinding, count> pad;
         std::ranges::copy(rows, pad.begin());
-        std::array<uint8_t, BIND_COUNT> keys{};
+        const auto stock = defaults().native;
+        auto loaded = stock;
         for (std::size_t i = 0; i < count; ++i) {
-            if (i < keys.size()) keys[i] = keyboard_scan(pad[i].key);
+            if (i < BIND_COUNT) {
+                const auto code = pad[i].key;
+                const auto scan = keyboard_scan(code);
+                // Replay edits, so a saved alias also displaces its default owner.
+                if ((scan || code == no_key) && scan != stock.keys[i])
+                    settings_bind_key(&loaded, int(i), scan);
+            }
             pad[i].key = pad[i].alternate = no_key;
         }
         if (!PadBindings::load_bindings(pad)) return false;
-        std::ranges::copy(keys, native_->keys);
+        std::ranges::copy(loaded.keys, native_->keys);
         return true;
     }
 };

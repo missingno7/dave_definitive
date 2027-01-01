@@ -29,21 +29,21 @@ inline void activate(client::Window& w, std::string_view id) {
     key(w, SDL_SCANCODE_RETURN);
 }
 
-inline void finger(client::Window& w, Uint32 phase, float x, float y) {
+inline void finger(client::Window& w, Uint32 phase, float x, float y, SDL_FingerID id = 73) {
     const auto area = w.ui.output();
     SDL_Event e{};
     e.type = phase;
     e.tfinger.touchID = 1;
-    e.tfinger.fingerID = 73;
+    e.tfinger.fingerID = id;
     e.tfinger.x = x / area.w;
     e.tfinger.y = y / area.h;
     w.event(e);
 }
 
-inline void tap(client::Window& w, def::Box box) {
+inline void tap(client::Window& w, def::Box box, SDL_FingerID id = 73) {
     if (box.w <= 0 || box.h <= 0) throw std::runtime_error("Empty touch target");
     const float x = box.x + box.w * .5f, y = box.y + box.h * .5f;
-    finger(w, SDL_EVENT_FINGER_DOWN, x, y);
-    finger(w, SDL_EVENT_FINGER_UP, x, y);
+    finger(w, SDL_EVENT_FINGER_DOWN, x, y, id);
+    finger(w, SDL_EVENT_FINGER_UP, x, y, id);
 }
 } // namespace menu_test

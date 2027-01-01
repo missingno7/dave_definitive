@@ -68,6 +68,7 @@ struct settings {
     int16_t joy_xmin[2], joy_xmax[2], joy_ymin[2], joy_ymax[2];
 };
 void settings_default(struct settings *settings);
+int settings_bind_key(struct settings *settings, int action, uint8_t scan);
 
 struct joystick_sample { int16_t x, y, fire; };
 

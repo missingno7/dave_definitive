@@ -58,7 +58,7 @@ struct Window {
     def::sdl::NameInput initials;
 
     bool entering_initials() const { return session->state.seq.high_score.pc == 2; }
-    static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
+    def::PauseReasons inactive{};
     double elapsed{};
     double presentation_seconds{};
     def::Box picture_bounds{};
@@ -126,9 +126,7 @@ struct Window {
     bool has_pack_art() const { return named_art[session->screen.mode]; }
     def::Filter active_filter() const { return values.hd && has_pack_art() ? values.pack_filter : values.filter; }
 
-    static bool reserved(SDL_Scancode code) {
-        return !keyboard_scan(code) || code == SDL_SCANCODE_ESCAPE || code == SDL_SCANCODE_F10;
-    }
+    static bool reserved(SDL_Scancode code) { return code == SDL_SCANCODE_F12; }
 
     std::optional<std::string_view> available(std::string_view id) const {
         const bool packed = values.hd && has_pack_art();
@@ -153,16 +151,23 @@ struct Window {
         if (id == "volume") audio.set_gain(values.volume / 100.f);
         if (id == "mute") audio.pause(true);
         if (id == "filter" || id == "pack_filter") dirty = true;
-        if (id == "touch_controls") touch.clear();
         if (id == "scale" || id == "fullscreen" || id == "touch_layout")
             update_layout();
     }
 
-    void pause_changed(bool was_paused) {
-        if (was_paused == system.paused()) return;
+    void release_controls() { touch.clear(); }
+
+    void open_initials(bool show_keys) {
+        const auto& g = session->state;
+        const auto& name = g.seq.high_score;
+        initials.open(display.window(), {3, initials_font, true},
+                      {g.scores[name.i].initials, std::size_t(name.n)}, show_keys || SDL_HasScreenKeyboardSupport());
+    }
+
+    void paused(bool on) {
         controls.clear();
-        touch.clear();
-        initials.suspend(system.paused());
+        if (on && initials.next()) open_initials(initials.visible());
+        initials.suspend(on || inactive);
         skip_delta = true;
         audio.pause(true);
         update_layout();
@@ -191,44 +196,39 @@ struct Window {
 
     void event(const SDL_Event& e) {
         using def::sdl::AppEvent;
-        if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) &&
+        if (!inactive && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) &&
             e.key.scancode == SDL_SCANCODE_AC_BACK && dialog_back(e)) return;
         const auto pointer = def::sdl::pointer(display.renderer(), e);
         if (pointer) update_layout();
-        const bool was_paused = system.paused();
         const bool capturing = system.capturing();
-        const bool showed_controls = system.controls_shown();
         const bool handled = system.event(e, pointer);
-        if (showed_controls && !system.controls_shown()) touch.clear();
-        if (!capturing && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+        if (!inactive && !capturing && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
             using Sheet = SystemMenu::Sheet;
             const auto code = e.key.scancode;
             if (code == SDL_SCANCODE_F12) {
                 if (system.sheet() == Sheet::touch) system.edit(SystemMenu::Tool::apply);
-                else system.open(was_paused ? Sheet::closed : Sheet::settings, "picture");
-                pause_changed(was_paused);
+                else system.open(system.paused() ? Sheet::closed : Sheet::settings, "picture");
                 return;
             }
-            if (code == SDL_SCANCODE_F2 && was_paused) {
+            if (code == SDL_SCANCODE_F2 && system.paused()) {
                 system.open(Sheet::touch);
                 return;
             }
         }
-        pause_changed(was_paused);
-
-        switch (def::sdl::app_event(e.type)) {
+        const auto app = def::sdl::app_event(e.type);
+        const auto transition = def::sdl::Lifecycle::transition(app, inactive, 1, 2);
+        switch (app) {
         case AppEvent::quit:
             quit = true;
             return;
         case AppEvent::focus_lost:
         case AppEvent::suspended:
-            controls.clear();
-            touch.clear();
-            initials.suspend(true);
+            if (transition.release_input) paused(true);
             return;
         case AppEvent::focus_gained:
         case AppEvent::resumed:
-            initials.suspend(system.paused());
+            skip_delta |= transition.resume_clock;
+            initials.suspend(system.paused() || inactive);
             update_layout();
             return;
         case AppEvent::reset:
@@ -254,17 +254,27 @@ struct Window {
         const int id = pads.route(e);
         if (e.type == SDL_EVENT_GAMEPAD_REMOVED && id >= 0)
             controls.disconnect(id);
-        if (handled || system.paused()) return;
+        SDL_GamepadButton button = no_button;
+        bool down = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        if (down || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+            if (e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) button = SDL_GamepadButton(e.gbutton.button);
+        } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && id >= 0 &&
+                   (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+            // Track the physical trigger even when the menu owns this event.
+            pads.controls(id).axis(SDL_GamepadAxis(e.gaxis.axis), e.gaxis.value, [&](def::PadControl trigger, bool pressed) {
+                button = trigger == def::PadControl::left_trigger ? def::sdl::left_trigger_button : def::sdl::right_trigger_button;
+                down = pressed;
+            });
+        }
+        if (handled || system.paused() || inactive) return;
 
-        const bool pad_button = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
-        const auto action = pad_button ? configuration.bindings().lookup(SDL_GamepadButton(e.gbutton.button))
-                                       : std::nullopt;
+        const auto action = configuration.bindings().lookup(button);
         const auto pad_key = action ? actions[*action].key : no_key;
         if (initials.active()) {
             const bool visible = initials.visible();
             if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_LEFT)
                 initials.action(def::sdl::NameEdit::erase);
-            else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && pad_key == SDL_SCANCODE_RETURN)
+            else if (down && pad_key == SDL_SCANCODE_RETURN)
                 initials.action(def::sdl::NameEdit::accept);
             else initials.event(e, pointer);
             if (visible != initials.visible())
@@ -273,19 +283,34 @@ struct Window {
         }
         if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)
             controls.event(e.key, int(e.key.scancode));
-        if (id >= 0 && pad_button && e.gbutton.button < pad_buttons)
-            controls.key(pad_key, SDL_SCANCODE_COUNT + id * pad_buttons + e.gbutton.button, e.gbutton.down);
-        if (pointer) touch.pointer(*pointer, system.controls_shown());
+        if (id >= 0 && button != no_button)
+            controls.pad(pad_key, id, button, down);
+        if (pointer && pointer->finger) {
+            if (pointer->phase == def::sdl::Phase::down && picture_bounds.contains(pointer->x, pointer->y))
+                touch.tap_picture();
+            if (system.controls_shown()) touch.pointer(*pointer);
+        }
     }
 
     void pump(std::span<const def::Stereo> pcm) {
-        if (system.paused() || values.muted || pcm.empty())
+        if (system.paused() || inactive || values.muted || pcm.empty())
             return;
         def::Measure timing(&stats, def::Phase::audio);
         if (stats.enabled)
             stats[def::Phase::queue].add(audio.queued_frames() * 1000000000ULL / Session::rate);
         if (audio.pause(false))
             audio.push(pcm);
+    }
+
+    // Picture taps use the existing BIOS read, including the default cancel in yes/no prompts.
+    int16_t picture_key() const {
+        const auto& g = session->state;
+        const auto& seq = g.seq;
+        if (seq.menu.pc == 3) return seq.menu.n == SCAN_F9 ? 0x4300 : 0x316e;
+        if (seq.menu.pc == 2) return seq.panel.pc != 3 && seq.config.pc != 2 ? 0x011b : 0;
+        if (seq.menu.pc == 1 || seq.wait_input.pc || seq.ending.pc || seq.high_score.pc == 3 || g.mode != MODE_PLAY)
+            return 0x3920;
+        return 0;
     }
 
     void advance(bool prepare_picture = true) {
@@ -305,14 +330,13 @@ struct Window {
         if (!naming)
             touch.apply(input, session->touch_can_climb(), (session->state.dave.state & DAVE_JETPACK) != 0);
         if (session->state.seq.ending.pc && input.fire && !input.key) input.key = 0x3920;
-        // The title, the scores and the demos end with any key. A tap waits like one until it is read.
-        const bool any_key = !naming && session->state.mode != MODE_PLAY;
-        const bool tap = any_key && touch.tapped() && !input.key;
+        const int16_t picture_input = naming ? 0 : picture_key();
+        const bool tap = picture_input && touch.tapped() && !input.key;
         if (tap) {
-            input.key = 0x3920;
+            input.key = picture_input;
             input.menu_key = input.key >> 8;
         }
-        if (!any_key) touch.forget_tap();
+        if (!picture_input) touch.forget_tap();
         input.dos_seconds = persist ? seconds_today() : 0;
         {
             def::Measure timing(&stats, def::Phase::simulation);
@@ -329,9 +353,7 @@ struct Window {
         controls.consume(session->out);
         if (naming != entering_initials()) {
             touch.clear();
-            if (entering_initials())
-                initials.open(display.window(), {3, initials_font, true}, {},
-                              system.controls_shown() || system.menu_control_visible() || SDL_HasScreenKeyboardSupport());
+            if (entering_initials()) open_initials(system.controls_shown() || system.menu_control_visible());
             else initials.close();
             update_layout();
         }
@@ -517,13 +539,11 @@ struct Window {
     }
 
     void frame(uint64_t delta) {
-        const bool was_paused = system.paused();
         system.repeat(SDL_GetTicksNS());
-        pause_changed(was_paused);
-        if (!system.paused() && !skip_delta)
+        if (!system.paused() && !inactive && !skip_delta)
             elapsed += std::min(0.25, delta / 1.0e9);
         skip_delta = false;
-        while (!system.paused() && !done() && elapsed >= session->period()) {
+        while (!system.paused() && !inactive && !done() && elapsed >= session->period()) {
             elapsed -= session->period();
             advance();
         }

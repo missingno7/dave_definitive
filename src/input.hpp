@@ -2,6 +2,7 @@
 #include "session.hpp"
 #include <SDL3/SDL.h>
 #include <definitive/bindings.hpp>
+#include <definitive/sdl_gamepads.hpp>
 extern "C" {
 #include "keyboard.h"
 }
@@ -9,8 +10,9 @@ extern "C" {
 // Keep BIOS make/break semantics in the native decoder. A pad button and
 // a physical key may both be holding the same cursor key.
 class Input {
+    static constexpr int pad_buttons = def::sdl::pad_button_count;
     keyboard keys{};
-    def::HeldKeys<SDL_Scancode, SDL_SCANCODE_COUNT + 4 * SDL_GAMEPAD_BUTTON_COUNT, SDL_SCANCODE_COUNT> held;
+    def::HeldKeys<SDL_Scancode, SDL_SCANCODE_COUNT + def::sdl::Gamepads<>::capacity() * pad_buttons, SDL_SCANCODE_COUNT> held;
 
 public:
     void clear() {
@@ -32,9 +34,12 @@ public:
     void event(const SDL_KeyboardEvent& e, int source) {
         key(e.scancode, source, e.down, e.repeat, e.mod);
     }
+    void pad(SDL_Scancode code, int slot, SDL_GamepadButton button, bool down) {
+        key(code, SDL_SCANCODE_COUNT + slot * pad_buttons + button, down);
+    }
     void disconnect(int slot) {
-        for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; ++i)
-            key(SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_COUNT + slot * SDL_GAMEPAD_BUTTON_COUNT + i, false);
+        for (int i = 0; i < pad_buttons; ++i)
+            pad(SDL_SCANCODE_UNKNOWN, slot, SDL_GamepadButton(i), false);
     }
     frame_input sample(const settings& cfg) const {
         frame_input in{};

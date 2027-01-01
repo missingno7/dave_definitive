@@ -23,6 +23,11 @@ void pad(Window& w, SDL_GamepadButton button) {
     w.event(e);
 }
 
+void swap_arrows(const Window& w) {
+    CHECK(w.session->config.keys[BIND_E] == keyboard_scan(SDL_SCANCODE_LEFT));
+    CHECK(w.session->config.keys[BIND_W] == keyboard_scan(SDL_SCANCODE_RIGHT));
+}
+
 void change(Window& w, std::string_view id) {
     const auto* field = client::Configuration::item(client::fields, id);
     CHECK(field);
@@ -97,12 +102,34 @@ void classic_panel(Window& w, const fs::path& file) {
     key(w, SDL_SCANCODE_RETURN);
     for (int i = 0; i < 30; ++i) w.advance();
     CHECK(w.session->config.video_mode == 2 && w.session->screen.mode == DATA_MODE_EGA);
+    key(w, SDL_SCANCODE_UP);
+    for (int i = 0; i < 30; ++i) w.advance();
+    key(w, SDL_SCANCODE_RETURN);
+    for (int i = 0; i < 30; ++i) w.advance();
+    CHECK(w.session->state.seq.config.pc == 1);
+    key(w, SDL_SCANCODE_2);
+    for (int i = 0; i < 30; ++i) w.advance();
+    CHECK(w.session->state.seq.config.pc == 2);
+    move.type = SDL_EVENT_KEY_DOWN;
+    move.key.scancode = SDL_SCANCODE_KP_6;
+    move.key.down = true;
+    w.event(move);
+    w.advance();
+    move.type = SDL_EVENT_KEY_UP;
+    move.key.down = false;
+    w.event(move);
+    CHECK(w.session->config.keys[BIND_E] == keyboard_scan(SDL_SCANCODE_RIGHT));
+    CHECK(w.session->config.keys[BIND_W] == keyboard_scan(SDL_SCANCODE_LEFT));
+    key(w, SDL_SCANCODE_ESCAPE);
+    for (int i = 0; i < 30; ++i) w.advance();
     key(w, SDL_SCANCODE_AC_BACK);
     CHECK(!w.system.paused());
     for (int i = 0; i < 60 && w.session->state.seq.panel.pc; ++i) w.advance();
     CHECK(!w.session->state.seq.panel.pc);
     Window after(w.opt, std::nullopt, file);
     CHECK(after.session->config.video_mode == 2 && after.session->screen.mode == DATA_MODE_EGA);
+    CHECK(after.session->config.keys[BIND_E] == keyboard_scan(SDL_SCANCODE_RIGHT));
+    CHECK(after.session->config.keys[BIND_W] == keyboard_scan(SDL_SCANCODE_LEFT));
 }
 } // namespace
 
@@ -159,6 +186,11 @@ int main(int argc, char** argv) try {
         Window reserved(bare, std::nullopt, reserved_file);
         CHECK(reserved.session->config.keys[BIND_N] == keyboard_scan(SDL_SCANCODE_UP));
         CHECK(!reserved.configuration.warnings().empty());
+        const auto collision_file = work / "duplicate.json";
+        const auto duplicate = R"({"bindings":{"right":{"key":)" + std::to_string(SDL_SCANCODE_KP_4) + "}}}";
+        CHECK(def::write_text_file_atomic(collision_file, duplicate).status == def::TextWriteStatus::Written);
+        Window repaired(bare, std::nullopt, collision_file);
+        swap_arrows(repaired);
     }
     Window w(opt, std::nullopt, file);
     w.display.set_vsync(false);
@@ -202,6 +234,9 @@ int main(int argc, char** argv) try {
     key(w, SDL_SCANCODE_F12);
     CHECK(w.system.capturing() && w.session->config.keys[BIND_N] == keyboard_scan(SDL_SCANCODE_W));
     key(w, SDL_SCANCODE_ESCAPE);
+    activate(w, "right");
+    key(w, SDL_SCANCODE_KP_4);
+    swap_arrows(w);
     page(w, "gamepad");
     for (std::size_t i = 0; i < client::actions.size(); ++i) {
         if (!client::actions[i].bind_pad) continue;
@@ -212,6 +247,17 @@ int main(int argc, char** argv) try {
     }
     activate(w, "reset_gamepad");
     CHECK(w.configuration.bindings().binding(client::actions.size() - 1).button == SDL_GAMEPAD_BUTTON_START);
+    activate(w, "fire");
+    SDL_Event trigger{};
+    trigger.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    trigger.gaxis.which = 1;
+    trigger.gaxis.axis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+    trigger.gaxis.value = 23000;
+    w.event(trigger);
+    CHECK(!w.system.capturing() &&
+          w.configuration.bindings().lookup(def::sdl::left_trigger_button) == BIND_FIRE);
+    trigger.gaxis.value = 0;
+    w.event(trigger);
     activate(w, "menu");
     pad(w, SDL_GAMEPAD_BUTTON_GUIDE);
     CHECK(w.configuration.bindings().binding(client::actions.size() - 1).button == SDL_GAMEPAD_BUTTON_GUIDE);
@@ -239,6 +285,14 @@ int main(int argc, char** argv) try {
     restart.pack_dirs.clear();
     restart.touch = true;
     Window after(restart, std::nullopt, file);
+    swap_arrows(after);
+    SDL_Event arrow{};
+    arrow.type = SDL_EVENT_KEY_DOWN;
+    arrow.key.scancode = SDL_SCANCODE_LEFT;
+    arrow.key.down = true;
+    after.event(arrow);
+    CHECK(after.controls.sample(after.session->config).dir == DIR_E);
+    after.controls.clear();
     for (const auto& entry : client::fields)
         if (!entry.field.same(after.values, w.values)) throw std::runtime_error(entry.field.key);
     for (std::size_t i = 0; i < client::actions.size(); ++i) {
