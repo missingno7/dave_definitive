@@ -215,6 +215,7 @@ struct draw_cmd {
 struct sound_source {
     int16_t x;
     uint8_t positioned;
+    uint16_t visual_slot; /* zero for a cue with no published emitter */
 };
 
 struct frame_output {
@@ -256,16 +257,20 @@ static inline void out_sound(struct frame_output *o, int n)
     if (o && o->n_sounds < OUTPUT_MAX_SOUNDS) {
         o->sources[o->n_sounds].positioned = 0;
         o->sources[o->n_sounds].x = 0;
+        o->sources[o->n_sounds].visual_slot = 0;
         o->sounds[o->n_sounds++] = (int16_t)n;
     }
 }
 
-static inline void out_sound_at(struct frame_output *o, int n, int x)
+enum { DAVE_VISUAL_SLOT = 1, MONSTER_VISUAL_SLOT = 2, TILE_VISUAL_SLOT = 100 };
+
+static inline void out_sound_at(struct frame_output *o, int n, int x, unsigned visual_slot)
 {
     if (o && o->n_sounds < OUTPUT_MAX_SOUNDS) {
         out_sound(o, n);
         o->sources[o->n_sounds - 1].x = (int16_t)x;
         o->sources[o->n_sounds - 1].positioned = 1;
+        o->sources[o->n_sounds - 1].visual_slot = (uint16_t)visual_slot;
     }
 }
 

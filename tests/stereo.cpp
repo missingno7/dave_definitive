@@ -36,22 +36,22 @@ static void arbitration() {
         CHECK(sound_render_located(speaker.get(), &pcm, &source, 1) == 1);
         CHECK(pcm != 0 && source.positioned && source.x == origin);
     };
-    out_sound_at(&events, 1, 13);
+    out_sound_at(&events, 1, 13, 0);
     out_sound(&events, SOUND_WAIT);
     apply();
     check(13);
-    out_sound_at(&events, 2, 290);
+    out_sound_at(&events, 2, 290, 0);
     out_sound(&events, SOUND_WAIT);
     apply();
     check(13); // lower priority ignored
-    out_sound_at(&events, 1, 244);
+    out_sound_at(&events, 1, 244, 0);
     apply();
     check(13); // old divisor still connected
     out_sound(&events, SOUND_WAIT);
     apply();
     check(244);
     out_sound(&events, SOUND_PAUSE);
-    out_sound_at(&events, 2, 4);
+    out_sound_at(&events, 2, 4, 0);
     out_sound(&events, SOUND_WAIT);
     apply();
     check(4);

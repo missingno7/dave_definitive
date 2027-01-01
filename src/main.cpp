@@ -91,9 +91,10 @@ int main(int argc, char** argv) {
             cfg.video_mode = int16_t(opt.video);
         auto game = std::make_unique<Session>(opt.data, cfg, opt.data / "DSCORES.DAV", false);
         if (const auto command = def::select_pack_command(opt.export_pack_dir, opt.check_pack_dir, test_pack_dir)) {
-            const auto catalog = dave_pack(*game, true);
+            auto catalog = dave_pack(*game, true);
             if (command->kind == def::PackCommand::export_art) {
-                const auto code = def::run_pack_command(*command, catalog, {}, dave_pack_previews(opt.data, catalog));
+                dave_pack_views(catalog, opt.data);
+                const auto code = def::run_pack_command(*command, catalog);
                 std::printf("Exported %zu items. Keep this folder private.\n", catalog.items().size());
                 return code;
             }

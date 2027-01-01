@@ -10,7 +10,10 @@ class GameScene {
     def::SceneMotion motion_;
     std::vector<def::PresentedObject> background_;
     uint8_t tiles_[LEVEL_ROWS][LEVEL_COLS]{};
+public:
     static constexpr unsigned shots = 2 + MONSTER_COUNT, bursts = shots + SHOT_COUNT;
+
+private:
     std::array<uint64_t, bursts + EXPLOSION_COUNT> generations_{};
     uint64_t epoch_{}, time_{};
     int column_ = -1, level_ = -1;

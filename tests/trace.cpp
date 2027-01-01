@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include <definitive/sound_emitter.hpp>
 #include <cstring>
 #include <cstdlib>
 #include <fstream>
@@ -115,6 +116,14 @@ int main(int argc, char** argv) try {
     constexpr SDL_Scancode map[] = {SDL_SCANCODE_SPACE, SDL_SCANCODE_RIGHT, SDL_SCANCODE_PAGEUP,
         SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_LALT, SDL_SCANCODE_LCTRL,
         SDL_SCANCODE_DOWN, SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_RETURN};
+    const auto* catalog_report = std::getenv("DAVE_CATALOG_REPORT");
+    std::optional<def::PackCatalog> catalog;
+    std::optional<def::CatalogAudit> audit;
+    std::optional<def::SceneSnapshot> previous_scene;
+    if (catalog_report) {
+        catalog.emplace(dave_pack(*session, true));
+        audit.emplace(*catalog);
+    }
     std::uint64_t retrace = 0;
     while (std::cin >> sample) {
         const int flags = sample & 0xffff, taps = sample >> 16;
@@ -145,6 +154,29 @@ int main(int argc, char** argv) try {
             session->observer_context = nullptr;
             keyboard.consume(session->out);
             check_scene(window, replacements);
+            if (audit) {
+                auto scene = dave_catalog_scene(*session, window.scene, *catalog);
+                std::vector<def::SoundEmission> cues;
+                for (unsigned i = 0; i < session->out.n_sounds; ++i) {
+                    const auto cue = session->out.sounds[i];
+                    if (cue < 0) continue;
+                    def::SoundEmission event{sound_binding(cue)};
+                    const auto slot = session->out.sources[i].visual_slot;
+                    for (const auto* publication : {previous_scene ? &*previous_scene : nullptr, &scene}) {
+                        if (!slot || !publication) continue;
+                        const auto actor = std::ranges::find_if(publication->objects(), [slot](const auto& obj) {
+                            return obj.id.slot == slot;
+                        });
+                        if (actor == publication->objects().end()) continue;
+                        event.source = actor->id;
+                        event.epoch = publication->epoch();
+                        break;
+                    }
+                    cues.push_back(event);
+                }
+                audit->observe(scene, cues);
+                previous_scene = std::move(scene);
+            }
             for (int i = 0; session->steps > 1 && i < session->out.n_draws; ++i) {
                 const auto& draw = session->out.draws[i];
                 if (draw.op == DRAW_TEXT_CURSOR || draw.op == DRAW_TEXT_XOR || draw.op == DRAW_SET_DAVE_SPRITE)
@@ -175,6 +207,10 @@ int main(int argc, char** argv) try {
         std::cout << "Checked " << replacements << " HD submissions during playback\n";
     }
     if (usage) usage->report(report, dave_pack(*session, true));
+    if (audit) {
+        std::ofstream details(std::string(catalog_report) + ".txt");
+        if (const auto status = audit->report(details, fs::u8path(catalog_report))) return status;
+    }
     return log && pixels ? 0 : 1;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

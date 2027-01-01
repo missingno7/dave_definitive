@@ -48,12 +48,12 @@ int main(int argc, char** argv) try {
     base_opts.data = argv[1];
     base_opts.frames = 0;
     client::Window base(base_opts);
-    const auto catalog = dave_pack(*base.session, true);
+    auto catalog = dave_pack(*base.session, true);
     CHECK(catalog.find("vga/pickup/crystal-blue") && catalog.find("sound/jump"));
-    const auto previews = dave_pack_previews(base_opts.data, catalog);
-    CHECK(!previews.empty());
+    dave_pack_views(catalog, base_opts.data);
+    CHECK(!catalog.views.empty());
     const auto original = work / "original";
-    def::export_pack(catalog, original, previews);
+    def::export_pack(catalog, original);
     CHECK(fs::is_regular_file(original / "index.html"));
     const auto loaded = def::load_pack(catalog, original, def::sdl::read_pack_png);
     CHECK(loaded.contains_original_art && loaded.checks.size() == catalog.items().size());
@@ -124,7 +124,7 @@ int main(int argc, char** argv) try {
         }
     }
     CHECK(non_silent && different_sound && different_picture);
-    std::cout << catalog.items().size() << " items and " << previews.size()
+    std::cout << catalog.items().size() << " items and " << catalog.views.size()
               << " captured contexts. Exported media, SDL pixels and native PCM match.\n";
     return 0;
 } catch (const std::exception& e) {

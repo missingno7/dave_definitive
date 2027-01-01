@@ -1,6 +1,7 @@
 """Compare a native SDL session to a locally captured VGA route."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -41,6 +42,10 @@ def compare(exe, data, run, end_level=1, end_score=3200, pack=None):
         if pack:
             command.append(pack)
         subprocess.run(command, input="\n".join(map(str, flags)), text=True, check=True)
+        if report := os.environ.get("DAVE_CATALOG_REPORT"):
+            audit = json.loads(Path(report).read_text(encoding="utf-8"))
+            if not audit["instances"] or audit["followedInstances"] != audit["instances"]:
+                raise ValueError(f"Incomplete Dave catalog audit in {report}")
         rows = [line.split() for line in log.read_text().splitlines()]
         actual = [list(map(int, row[1:])) for row in rows if row[0] == "T"]
         waits = [int(row[1]) for row in rows if row[0] == "R"]

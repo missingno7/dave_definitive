@@ -162,7 +162,7 @@ if(BUILD_TESTING)
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/level1.py" $<TARGET_FILE:trace>
                     "${DAVE_DATA}" "${path}" ${end_index} ${score} ${ARGN})
                 set_tests_properties(dos_${name} PROPERTIES ENVIRONMENT
-                    "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
+                    "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software;DAVE_CATALOG_REPORT=${CMAKE_CURRENT_BINARY_DIR}/catalog-${name}.json")
             endif()
         endfunction()
         dave_route(level1 "${DAVE_LEVEL1}" 1 3200)
