@@ -7,6 +7,7 @@
 An unofficial native port of **Dangerous Dave** for DOS, built on [Definitive Engine](https://github.com/missingno7/definitive_engine). Play with the original CGA, EGA or VGA graphics, or switch to [Aqueduct HD](art/README.md) for illustrated VGA artwork and smooth motion. Both use the same game rules and timing.
 
 Press **Space** on the title screen, then move to begin.
+The packed and the unpacked `DAVE.EXE` both work.
 
 | Keys | Action |
 |---|---|
