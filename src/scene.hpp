@@ -1,6 +1,5 @@
 #pragma once
 #include "session.hpp"
-#include <unordered_map>
 #include <definitive/media.hpp>
 #include <definitive/motion.hpp>
 
@@ -19,15 +18,8 @@ private:
     int column_ = -1, level_ = -1;
     bool ready_{}, world_{};
 
-    std::unordered_map<unsigned, def::IndexedBitmap> overlaps_;
-    // Bits hidden when the pose was saved, and the current compensation
-    // if later tile copies painted over part of that pose.
-    std::vector<uint8_t> covered_, repainted_;
-    void tile_overlaps(const Session&);
-
 public:
-    const auto& covered() const { return repainted_.empty() ? covered_ : repainted_; }
-    const auto& overlaps() const { return overlaps_; }
+
     struct TileCell {
         int column, row;
         std::array<std::optional<std::uint64_t>, 4> neighbors;

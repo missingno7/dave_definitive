@@ -32,7 +32,7 @@ void describe_images(const IndexedCatalog* catalog, unsigned mode, const data_im
         if (!art || !im.pixels || !im.stored_width || !im.stored_height || art->width != im.stored_width ||
             art->height != im.stored_height || size_t(im.stored_width) * im.stored_height > im.pixel_count)
             throw std::invalid_argument("missing Dave indexed asset");
-        out.push_back({im.width, im.height, im.stored_width, im.stored_height, im.kind, art->pixels.data(),
+        out.push_back({im.width, im.height, im.stored_width, im.kind, art->pixels.data(),
                        art->pixels.size()});
     }
 }
@@ -211,7 +211,7 @@ int present_init(present* p, const data_presentation* data, const data_constants
                     im.stored_height != art->height ||
                     size_t(im.stored_width) * im.stored_height > im.pixel_count)
                     return 0;
-                p->pictures[m].push_back({im.width, im.height, im.stored_width, im.stored_height, im.kind,
+                p->pictures[m].push_back({im.width, im.height, im.stored_width, im.kind,
                                           art->pixels.data(), art->pixels.size()});
             }
         }
@@ -297,8 +297,9 @@ static int save_under(struct present* p, int x, int y) {
         for (int sx = 0; sx < s->width; sx++) {
             int at = sy * s->width + sx;
             int pixel = saved_pixel(*p, sx, sy);
-            s->mask[at] = ma->pixels[at];
-            s->pixels[at] = (uint8_t)(read_pixel(p, pixel, 0) & ~ma->pixels[at]);
+            const auto mask = ma->pixels[at];
+            s->mask[at] = mask;
+            s->pixels[at] = uint8_t(read_pixel(p, pixel, 0) & ~mask);
         }
     }
     return 1;
@@ -312,11 +313,7 @@ static void restore_under(struct present* p) {
         for (int x = 0; x < s->width; x++) {
             int at = y * s->width + x;
             const int pixel = saved_pixel(*p, x, y);
-            const auto prior = read_pixel(p, pixel, 0);
-            const auto restored = uint8_t((prior & s->mask[at]) | s->pixels[at]);
-            if (s->y >= 166 && prior != restored && pixel < PRESENT_PIXELS)
-                p->tile_changes.push_back({p->draw_index, pixel, uint8_t(prior ^ restored)});
-            write_pixel(p, pixel, 0, restored);
+            write_pixel(p, pixel, 0, (read_pixel(p, pixel, 0) & s->mask[at]) | s->pixels[at]);
         }
 }
 
@@ -339,10 +336,11 @@ static void borders(struct present* p) {
     }
 }
 
-IndexedBitmap present_glyph(const present& screen, unsigned mode, unsigned ch, int xor_mask) {
+IndexedBitmap present_glyph(const present& screen, unsigned mode, unsigned ch, bool inverse) {
     const auto* font = screen.catalog->find(font_key(mode));
     if (!font || ch >= 128)
         throw std::invalid_argument("Invalid Dave glyph");
+    const unsigned mask = !inverse ? 0 : mode == DATA_MODE_CGA ? 3 : mode == DATA_MODE_EGA ? 15 : 255;
     int gx = int(ch % 16) * 8, gy = int(ch / 16) * 8;
     IndexedBitmap glyph{8, 8, std::vector<uint8_t>(64)};
     for (int sy = 0; sy < 8; ++sy)
@@ -350,13 +348,6 @@ IndexedBitmap present_glyph(const present& screen, unsigned mode, unsigned ch, i
             unsigned v = font->pixels[(gy + sy) * DATA_FONT_WIDTH + gx + sx];
             if (mode == DATA_MODE_EGA)
                 v = (v & 1u) ? 15u : 0u;
-            unsigned mask = uint16_t(xor_mask);
-            if (mode == DATA_MODE_EGA)
-                mask = ((mask >> (7 - sx)) & 1u) ? 15u : 0u;
-            else if (mode == DATA_MODE_CGA)
-                mask = (mask >> (sx / 4 * 8 + 6 - sx % 4 * 2)) & 3u;
-            else
-                mask = (mask >> (sx % 2 * 8)) & 255u;
             glyph.pixels[sy * 8 + sx] = uint8_t(v ^ mask);
         }
     return glyph;
@@ -365,8 +356,8 @@ IndexedBitmap present_glyph(const present& screen, unsigned mode, unsigned ch, i
 int present_char(present* p, int x, int y, unsigned ch) {
     if (ch >= 128 || y < 0 || y >= 25)
         return 0;
-    auto glyph = present_glyph(*p, p->mode, ch, p->xor_mask);
-    p->page.glyph(p->mode, x, y, ch, p->xor_mask != 0);
+    auto glyph = present_glyph(*p, p->mode, ch, p->text_inverse);
+    p->page.glyph(p->mode, x, y, ch, p->text_inverse);
     stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x * 8, y * 8, glyph, IndexBlend::Copy, nullptr, -1, 0,
           PRESENT_HEIGHT, true);
     return 1;
@@ -669,7 +660,7 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
             p->text_left = (int16_t)c;
         return 1;
     case DRAW_TEXT_XOR:
-        p->xor_mask = (int16_t)a;
+        p->text_inverse = a != 0;
         return 1;
     case DRAW_PRINT_STRING:
         return print_text(p, a, b);
@@ -688,11 +679,10 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
 }
 
 int present_frame(struct present* p, const struct frame_output* out, unsigned* failed_command) {
-    p->tile_changes.clear();
-    for (p->draw_index = 0; p->draw_index < out->n_draws; ++p->draw_index)
-        if (!present_apply(p, &out->draws[p->draw_index], out)) {
+    for (unsigned i = 0; i < out->n_draws; ++i)
+        if (!present_apply(p, &out->draws[i], out)) {
             if (failed_command)
-                *failed_command = p->draw_index;
+                *failed_command = i;
             return 0;
         }
     return 1;

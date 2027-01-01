@@ -492,7 +492,7 @@ struct Window {
                 scene_pack.animate(world, now);
             scene_pack.bind(world, native);
             const auto first = inspection ? inspection->size() : 0;
-            auto resolved = xor_art.prepare(*session, scene, world, sprites, hd && has_pack_art(), interpolate);
+            auto resolved = xor_art.prepare(*session, world, sprites, hd && has_pack_art(), interpolate);
             if (hd)
                 scene_pack.variants(resolved, [&](unsigned slot) { return scene.cell(slot, p.mode); });
             // The player can overlap the upper border on a warp jump.
@@ -513,8 +513,7 @@ struct Window {
                         part.source = "tile variant";
                     } else if (part.object.asset != asset) {
                         part.object = world.objects[i - first];
-                        part.source = part.object.id.slot == 1 ? "indexed mask" :
-                                      part.object.id.slot >= 100 ? "restored tile" : "indexed XOR";
+                        part.source = part.object.id.slot == 1 ? "indexed mask" : "indexed XOR";
                         part.reason.clear();
                     }
                 }

@@ -48,8 +48,8 @@ void observe(void* context, const game* state, const frame_output* output, std::
 
 void check_scene(client::Window& window, std::uint64_t& replacements, bool pack_probe) {
     auto& s = *window.session;
-    window.scene.publish(s);
-    window.render_level({0, 0, 320, 200});
+    window.publish();
+    window.draw_picture({0, 0, 320, 200});
     SDL_Rect rect{0, 0, 320, 200};
     const auto frame = def::sdl::read_pixels(window.display.renderer(), &rect);
     if (!frame || !SDL_ConvertPixels(320, 200, frame->format, frame->pixels, frame->pitch,
@@ -104,6 +104,7 @@ int main(int argc, char** argv) try {
     def::sdl::Runtime runtime{SDL_INIT_VIDEO | SDL_INIT_AUDIO};
     client::Window window(opt);
     window.hd = false;
+    window.frame_scale = def::FrameScale::stretch;
     std::uint64_t replacements = 0;
     auto& session = window.session;
     log << "P";

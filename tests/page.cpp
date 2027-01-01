@@ -37,11 +37,14 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         CHECK(reference);
     }
 #endif
+    const int height = verify_default ? 240 : 200;
     if (verify_default) {
-        CHECK(SDL_SetWindowSize(w.display.window(), 320, 240));
+        CHECK(SDL_SetWindowSize(w.display.window(), 320, height));
         w.ui.update();
         CHECK((w.ui.output() == def::Box{0, 0, 320, 240}));
     }
+
+    if (!verify_default) w.frame_scale = def::FrameScale::stretch;
 
     // Test art is generated in a new private directory, never in the
     // installed pack. Register every observed page binding before first use.
@@ -69,14 +72,9 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             prepare(p.page.tiles);
             prepare(p.page.overlay);
         }
-        std::vector<def::InspectedPart> parts;
-        SDL_Rect rect{0, 0, 320, verify_default ? 240 : 200};
-        if (verify_default) {
-            CHECK((w.draw_picture(w.ui.output()) == def::Box{0, 0, 320, 240}));
-        } else {
-            w.render_level({0, 0, 320, 200}, &parts);
-            CHECK(!parts.empty());
-        }
+        const def::Box area{0, 0, 320, height};
+        SDL_Rect rect{0, 0, 320, height};
+        CHECK(w.draw_picture(area) == area);
         const auto frame = def::sdl::read_pixels(w.display.renderer(), &rect);
         CHECK(frame && frame->w == rect.w && frame->h == rect.h);
         CHECK(SDL_ConvertPixels(frame->w, frame->h, frame->format, frame->pixels, frame->pitch,
@@ -92,17 +90,19 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
                     std::cerr << "mode " << mode << " " << label << " step " << s.steps << " at " << x << "," << y
                               << " index " << int(index) << " got " << int(actual.r) << "," << int(actual.g)
                               << "," << int(actual.b) << "\n";
-                    throw std::runtime_error(verify_default ? "Default renderer differs from the reference" :
-                                                             "Page draw differs from indexed output");
+                    throw std::runtime_error("Default renderer differs from indexed output");
                 }
             }
         }
         ++compared;
         if (verify_default) return;
         // A second draw of the same publication must only change the art.
-        std::vector<def::InspectedPart> hd;
+        std::vector<def::InspectedPart> parts, hd;
+        w.render_level(area, &parts);
+        CHECK(!parts.empty());
         w.hd = true;
-        w.render_level({0, 0, 320, 200}, &hd);
+        w.named_art[p.mode] = true;
+        w.render_level(area, &hd);
         w.hd = false;
         CHECK(hd.size() == parts.size());
         for (size_t i = 0; i < parts.size(); ++i) {
@@ -218,6 +218,12 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     auto apply = [&] {
         unsigned failed{};
         CHECK(present_frame(&p, &s.out, &failed));
+#ifdef DAVE_PAGE_REFERENCE
+        if (reference) {
+            reference = reference_frame(&s.out);
+            CHECK(reference);
+        }
+#endif
         w.publish();
         s.out = {};
     };
@@ -355,15 +361,19 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         CHECK(g.level.in_warp_zone && g.level.warp_return == level && g.level.warp_used[level]);
     }
     if (mode == 3) {
-        // A clipped jump can save lava near the bottom of the display.
-        // Recreate the command order at the level 9 ceiling without a DOS log.
-        g.seq = {};
-        g.seq.stepping = 1;
-        s.out = {};
-        init_game_state(&g, &s.out);
-        g.mode = MODE_PLAY;
-        load_level(&g, &r, &s.out);
-        redraw_screen(&g, &io, &s.out);
+        const auto redraw = [&] {
+            g.seq = {};
+            g.seq.stepping = 1;
+            s.out = {};
+            out_draw(&s.out, DRAW_SET_VIDEO_MODE, mode, 0, 0, 0);
+            init_game_state(&g, &s.out);
+            g.mode = MODE_PLAY;
+            load_level(&g, &r, &s.out);
+            redraw_screen(&g, &io, &s.out);
+        };
+        // The C reference rejects VGA save-under addresses past row 199.
+        // Keep this clipped command case on the native indexed picture.
+        redraw();
         out_draw(&s.out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
         out_draw(&s.out, DRAW_SET_DAVE_SPRITE, -3, 0, 0, 0);
         out_draw(&s.out, DRAW_TILE, 16, 9, 7, 0);
@@ -373,12 +383,20 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         apply();
         CHECK(!p.player_visible);
         check("clipped jump");
+        const std::vector<uint8_t> before_erase(p.pixels + 16 * 320, p.pixels + 166 * 320);
         out_draw(&s.out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
         apply();
-        CHECK(!p.tile_changes.empty());
+        CHECK(!std::ranges::equal(before_erase, std::span(p.pixels + 16 * 320, 150 * 320)));
         check("clipped restore");
 
         // A visible pose may also be overpainted by a tile before it moves.
+#ifdef DAVE_PAGE_REFERENCE
+        CHECK(reference_init(&assets->data, p.mode));
+        reference = reference_frame(&s.out);
+        CHECK(reference);
+#endif
+        redraw();
+        out_draw(&s.out, DRAW_SET_DAVE_SPRITE, -3, 0, 0, 0);
         out_draw(&s.out, DRAW_DAVE, 64, 96, 0, 0);
         out_draw(&s.out, DRAW_TILE, 4, 5, 28, 0);
         apply();
@@ -386,6 +404,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         out_draw(&s.out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
         apply();
         check("tile after erase");
+        reference = nullptr;
     }
     // Start from each map and run normal retrace steps including movement,
     // fire input, jumps, enemy actions and any resulting deaths.

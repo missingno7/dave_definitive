@@ -99,7 +99,7 @@ def::Sprite PageArt::sprite(const present& p, Key asset) {
         return def::indexed_sprite(border, 320, 2, palette);
     }
     if (kind == Kind::Glyph)
-        return def::indexed_sprite(present_glyph(p, mode, id % 128, id >= 128 ? -1 : 0), 8, 8, palette);
+        return def::indexed_sprite(present_glyph(p, mode, id % 128, id >= 128), 8, 8, palette);
     if (kind == Kind::Masked) {
         const auto& im = p.images.at(mode).at(std::uint16_t(id));
         const auto* art = p.catalog->find((Key(mode) << 16) | std::uint16_t(id));
