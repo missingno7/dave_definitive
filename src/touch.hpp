@@ -13,7 +13,7 @@ namespace client {
 // Keep the old control indices and reference sizes when reading a saved layout.
 class TouchControls {
 public:
-    explicit TouchControls(bool visible = false) : seen_(visible) {}
+    explicit TouchControls(bool visible = false) : seen_(visible) { layout_.keep(menu); }
 
     void load(const std::filesystem::path& path) {
         const auto stored = def::read_text_file(path, 4096);
