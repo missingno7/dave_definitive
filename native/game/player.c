@@ -29,8 +29,6 @@ static const int16_t jump_dy[47] = {
     2, 2, 3, JUMP_END, 0
 };
 
-enum { ATTR_FREE = 0, ATTR_SOLID = 1, ATTR_DEADLY = 2 };   /* g_tile_attr values (level_probe.c) */
-
 /* Sounds (PlaySound ids, sound bank SPK). */
 enum {
     SND_BUMP = 1, SND_FALL = 2, SND_DEATH = 3, SND_STEP = 4, SND_JUMP = 5,
@@ -119,21 +117,15 @@ static void finish_move(struct game *g, int moved, struct frame_output *out)
 
 /* ---- level probes ---------------------------------------------------------- */
 
-/* tile_attr_at / tile_at (tiles.c) take 16-bit offsets from Dave. */
+/* Terrain probes take offsets from Dave's top-left pixel. */
 static int attr(const struct game *g, const struct resources *r, int dx, int dy)
 {
     return tile_attr_at(g, r, (int16_t)dx, (int16_t)dy);
 }
 
-/* g_tile_climbable[tile_at(dx, dy)] (tile_at accepts rows 10, 11: N2-1). */
-static int climbable_at(const struct game *g, const struct resources *r, int dx, int dy)
-{
-    return tile_climbable((int8_t)tile_at(g, r, (int16_t)dx, (int16_t)dy)) == 1;
-}
-
 static int ladder_above(const struct game *g, const struct resources *r)
 {
-    return climbable_at(g, r, 6, -2);
+    return player_ladder_at(g, r, 6, -2);
 }
 
 /* Multiple bits can coexist. This is the order in which movement uses them. */
@@ -573,7 +565,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
     case DIR_NW:
         consume_dir(d);
         d->facing = DIR_LEFT;
-        if (climbable_at(g, r, -2, -2)) {
+        if (player_ladder_at(g, r, -2, -2)) {
             d->state = (uint16_t)((d->state & 0xEF) | DAVE_CLIMB);   /* grab the ladder */
             break;
         }
@@ -592,7 +584,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
     case DIR_E:
         consume_dir(d);
         d->facing = DIR_RIGHT;
-        if (climbable_at(g, r, 13, -2)) {
+        if (player_ladder_at(g, r, 13, -2)) {
             d->state = (uint16_t)((d->state & 0xEF) | DAVE_CLIMB);
             break;
         }
@@ -699,7 +691,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         s->moved++;
         break;
     case DIR_S:
-        if (climbable_at(g, r, 6, 16)) {
+        if (player_ladder_at(g, r, 6, 16)) {
             consume_dir(d);
             dave_sound(g, out, SND_STEP);
             d->y += 2;
@@ -711,7 +703,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         }
         break;
     case DIR_W:
-        if (climbable_at(g, r, 0, 8)) {
+        if (player_ladder_at(g, r, 0, 8)) {
             consume_dir(d);
             d->x -= 2;
             SEQ_CALL(22, scroll_screen(g, out));
@@ -724,7 +716,7 @@ static void climb(struct game *g, const struct resources *r, struct frame_output
         d->facing = DIR_LEFT;
         break;
     case DIR_E:
-        if (climbable_at(g, r, 13, 8)) {
+        if (player_ladder_at(g, r, 13, 8)) {
             consume_dir(d);
             d->x += 2;
             SEQ_CALL(23, scroll_screen(g, out));

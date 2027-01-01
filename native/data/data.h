@@ -112,8 +112,6 @@ struct data_constants {
     int16_t g_status_tiles[24];
     int16_t g_pickup_tile_ids[10];
     int16_t g_pickup_points[10];
-    int16_t g_tile_climbable[53];
-    int16_t g_tile_attr[53];
     int16_t g_spr_dave_front[3];
     int16_t g_mask_dave_front[3];
     int16_t g_spr_meter_label[3];

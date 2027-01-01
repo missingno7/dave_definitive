@@ -22,7 +22,7 @@ if(DAVE_SDL)
 endif()
 add_library(dave_game STATIC
     native/game/anim.c native/game/level_probe.c native/game/monsters.c
-    native/game/shots.c native/game/explosions.c native/game/rng.c native/game/tiles.c
+    native/game/shots.c native/game/explosions.c native/game/rng.c
     native/game/spawn.c native/game/score.c native/game/world.c native/game/items.c
     native/game/level.c native/game/transitions.c native/game/attract.c native/game/player.c
     native/game/game.c native/game/lifecycle.c native/game/ui_text.c)

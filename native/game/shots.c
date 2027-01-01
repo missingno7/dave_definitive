@@ -31,7 +31,7 @@ int shot_owner_exists(const struct game *g, int16_t owner)
 void shot_spawn(struct game *g, const struct resources *r, int16_t x, int16_t y,
                 int16_t dir, int16_t kind, int16_t owner, struct frame_output *out)
 {
-    if (tile_attr_at_offset(g, r, x, y, 0, 1) == 1)
+    if (tile_attr_at_offset(g, r, x, y, 0, 1) == ATTR_SOLID)
         return;                            /* would start inside a wall */
     for (int i = 0; i < SHOT_COUNT; i++) {
         struct shot *s = &g->shots[i];
@@ -70,7 +70,7 @@ void shots_step(struct game *g, const struct resources *r, struct frame_output *
         } else {
             continue;                      /* switch without default: no effect at all */
         }
-        if (tile_attr_at_offset(g, r, s->x, s->y, probe_dx, 1) == 1) {
+        if (tile_attr_at_offset(g, r, s->x, s->y, probe_dx, 1) == ATTR_SOLID) {
             s->active = 0;
             shot_draw(g, i, out);          /* erase (after deactivating) */
             continue;

@@ -19,8 +19,8 @@ void explosions_step(struct game *g, const struct resources *r, struct frame_out
                 e->anim = EXPLOSION_FRAME_TICKS;
             }
             if (e->anim == EXPLOSION_FRAME_TICKS &&
-                tile_attr_at_offset(g, r, x, y, 4, 14) != 1 &&
-                tile_attr_at_offset(g, r, x, y, 14, 14) != 1 &&
+                tile_attr_at_offset(g, r, x, y, 4, 14) != ATTR_SOLID &&
+                tile_attr_at_offset(g, r, x, y, 14, 14) != ATTR_SOLID &&
                 y < EXPLOSION_FLOOR_Y) {
                 e->y = (int16_t)(e->y + EXPLOSION_FALL_STEP);
                 y = (int16_t)(y + EXPLOSION_FALL_STEP);

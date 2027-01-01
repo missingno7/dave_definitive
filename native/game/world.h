@@ -21,7 +21,7 @@
 
 #include <stdint.h>
 #include "input.h"           /* struct frame_input: the logical input sample (N2) */
-#include "level_probe.h"     /* tile_attr_at_offset, level_record_byte, tile_attribute (N1) */
+#include "level_probe.h"
 #include "output.h"
 #include "resources.h"
 #include "shots.h"           /* shot_spawn = spawn_object, shot_owner_exists = object_exists (N1) */
@@ -55,16 +55,6 @@ static inline void sequence_flush(const struct world_io *io, struct frame_output
     if (io->flush_keys) io->flush_keys(io->ctx);
     else io->key_take(io->ctx, sequence_time(out));
 }
-
-/* ---- tile lookups (U-M1 items 2 and 3) ---- */
-
-/* Byte `offset` of the live map (row * 100 + column) as the original's flat
- * read reaches it, out-of-range offsets included (level_record_byte). */
-int8_t  map_byte(const struct game *g, const struct resources *r, int32_t offset);
-/* (row_offset: level_probe.h) */
-
-int16_t tile_at(const struct game *g, const struct resources *r, int16_t x, int16_t y);
-int16_t tile_attr_at(const struct game *g, const struct resources *r, int16_t x, int16_t y);
 
 /* ---- objects ---- */
 

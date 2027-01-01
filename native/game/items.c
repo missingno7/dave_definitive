@@ -99,7 +99,7 @@ void pick_up_items(struct game *g, const struct resources *r, struct frame_outpu
         return;
     int16_t col = (int16_t)(g->dave.x / 16 + g->level.scroll_x);
     int16_t row = (int16_t)((g->dave.y - 16) / 16);    /* 0..9 here */
-    int32_t pos = row_offset(row) + col;
+    int32_t pos = row * LEVEL_COLS + col;
     static const struct { int32_t offset; int16_t dx, dy; } corner[4] = {
         {0, 0, 0}, {1, 1, 0}, {LEVEL_COLS, 0, 1}, {LEVEL_COLS + 1, 1, 1}};
     int16_t tile[4];

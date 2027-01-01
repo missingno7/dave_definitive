@@ -330,8 +330,6 @@ int data_load_constants(const uint8_t *exe, size_t exe_size,
     I16(g_status_tiles, 0x020Au, 24u);
     I16(g_pickup_tile_ids, 0x023Au, 10u);
     I16(g_pickup_points, 0x024Eu, 10u);
-    I16(g_tile_climbable, 0x0262u, 53u);
-    I16(g_tile_attr, 0x02CCu, 53u);
     I16(g_spr_dave_front, 0x0336u, 3u);
     I16(g_mask_dave_front, 0x033Cu, 3u);
     I16(g_spr_meter_label, 0x0342u, 3u);
@@ -391,5 +389,22 @@ int data_load_game_from_image(const uint8_t *exe, size_t exe_size,
            LEVEL_RECORDS * LEVEL_RECORD_SIZE);
     memcpy(resources->demos, exe + layout->far[0].start, DEMO_BANK_SIZE);
     memcpy(resources->demo_overrun, exe + layout->far[1].start, DEMO_OVERRUN_SIZE);
+
+    /* A flat probe can return a signed byte from a path or record trailer.
+     * The original reads the words beside the two property tables in that
+     * case. Decode the properties once, including those neighboring words. */
+    const int climb_words = 0x0262;
+    const int collision_words = 0x02CC;
+    const size_t base = DOS_HEADER_PARAGRAPH *
+        ((size_t)data_u16(exe + 8u) + layout->dgroup_paragraph);
+    if (base > exe_size || exe_size - base < (size_t)collision_words + TILE_BYTE_COUNT) {
+        data_set_error(error, error_size, "tile property tables extend outside the unpacked image");
+        return 0;
+    }
+    for (int tile = -128; tile <= 127; ++tile) {
+        uint16_t attr = data_u16(exe + base + (collision_words + 2 * tile));
+        resources->collision[(uint8_t)tile] = attr <= ATTR_DEADLY ? (uint8_t)attr : ATTR_OTHER;
+        resources->climbable[(uint8_t)tile] = data_u16(exe + base + (climb_words + 2 * tile)) == 1;
+    }
     return 1;
 }

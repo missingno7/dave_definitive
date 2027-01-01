@@ -30,6 +30,10 @@ struct level_record {
                                             and so do tile_at's rows 10/11 (N2-1) */
 };
 
+/* Paired collision probes combine these flags with OR. */
+enum tile_collision { ATTR_FREE, ATTR_SOLID, ATTR_DEADLY, ATTR_OTHER = 4 };
+#define TILE_BYTE_COUNT 256
+
 /* The attract-mode demo bank (format:demo_stream, docs/data-layout.md far
  * segment 0x0B31, codec tools/demos.py): u32 count, u32 offsets[count], then
  * per demo the start level byte and the input stream. */
@@ -42,6 +46,8 @@ struct level_record {
 
 struct resources {
     struct level_record levels[LEVEL_COUNT];
+    uint8_t collision[TILE_BYTE_COUNT];
+    uint8_t climbable[TILE_BYTE_COUNT];
     uint8_t demos[DEMO_BANK_BYTES];   /* demo bank, byte image */
     uint8_t demo_overrun[DEMO_OVERRUN_BYTES];   /* the bytes after it (see above) */
 };

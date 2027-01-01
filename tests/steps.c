@@ -63,7 +63,8 @@ static void test_ladder_input(void) {
     reset_game();
     input.dir = DIR_N;
     CHECK(!player_accepts_climb_input(&game, &resources));
-    game.level_maps[0][7][8] = 33; /* ladder just above Dave */
+    resources.climbable[7] = 1;
+    game.level_maps[0][7][8] = 7; /* ladder just above Dave */
     CHECK(player_accepts_climb_input(&game, &resources));
     step();
     CHECK(game.dave.state == (DAVE_ALIVE | DAVE_CLIMB));
@@ -72,6 +73,32 @@ static void test_ladder_input(void) {
     game.dave.state |= DAVE_FALL;
     CHECK(!player_accepts_climb_input(&game, &resources)); /* Falling wins */
     CHECK(player_move_interval(&game.dave) == 2); /* Climb bit still throttles it */
+}
+
+static void test_flat_tile_probes(void) {
+    reset_game();
+    resources.collision[3] = ATTR_SOLID;
+    resources.collision[4] = ATTR_DEADLY;
+    resources.collision[(uint8_t)-7] = ATTR_OTHER;
+    resources.climbable[(uint8_t)-7] = 1;
+
+    game.level_maps[0][0][0] = 3;
+    CHECK(tile_attr_at_offset(&game, &resources, -15, 16, 0, 0) == ATTR_SOLID);
+    game.level_maps[0][1][0] = 4;
+    CHECK(tile_attr_at_offset(&game, &resources, 1600, 16, 0, 0) == ATTR_DEADLY);
+    resources.levels[0].path[LEVEL_PATH_BYTES - 1] = -7;
+    CHECK(tile_attr_at_offset(&game, &resources, -16, 16, 0, 0) == ATTR_OTHER);
+
+    game.dave.x = 0;
+    game.dave.y = 176;
+    game.level_maps[0][6][40] = -7;
+    CHECK(player_ladder_at(&game, &resources, 0, 0));
+    CHECK(tile_attr_at(&game, &resources, 0, 0) == ATTR_FREE);
+    CHECK(tile_attr_at_offset(&game, &resources, 0, 176, 0, 0) == ATTR_OTHER);
+    game.dave.y = 192;
+    game.level_maps[1][0][0] = -7;
+    CHECK(player_ladder_at(&game, &resources, 0, 0));
+    CHECK(!player_ladder_at(&game, &resources, 0, 16));
 }
 
 static void test_long_scroll_script(void) {
@@ -176,6 +203,7 @@ static void test_sound_wait_repoll_and_resume(void) {
 int main(void) {
     test_normal_tick_order();
     test_ladder_input();
+    test_flat_tile_probes();
     test_long_scroll_script();
     test_scroll_limits();
     test_zero_retrace_quit();
