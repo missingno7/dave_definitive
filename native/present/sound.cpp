@@ -22,7 +22,7 @@
 #define PIT_HZ 1193182.0
 
 struct driver_state {
-    struct sound_source source;
+    DefSoundOrigin source;
     const struct data_sound *sound; /* NULL represents SoundPtr == 0 */
     size_t next;
     uint64_t audio_frame;
@@ -35,7 +35,7 @@ struct sound_player {
     int sample_rate, enabled, speaker, pending_irq;
     struct driver_state driver, saved;
     uint16_t tone_divisor;
-    struct sound_source tone_source;
+    DefSoundOrigin tone_source;
     double now, next_irq, timer_start, tone_start;
     uint32_t irq_period; /* actual PIT ch0 reload; zero register means 65536 */
     sound_sample_override override_sample;
@@ -142,7 +142,7 @@ void sound_destroy(struct sound_player *sp)
     delete sp;
 }
 
-static void play(struct sound_player *sp, int id, struct sound_source source)
+static void play(struct sound_player *sp, int id, DefSoundOrigin source)
 {
     size_t i;
     const struct data_sound *sound = NULL;
@@ -225,7 +225,7 @@ size_t sound_render(struct sound_player *sp, int16_t *pcm, size_t frames)
     return sound_render_located(sp, pcm, NULL, frames);
 }
 
-size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_source *sources, size_t frames)
+size_t sound_render_located(struct sound_player *sp, int16_t *pcm, DefSoundOrigin *sources, size_t frames)
 {
     size_t i;
     if (!sp || !pcm)
@@ -240,7 +240,7 @@ size_t sound_render_located(struct sound_player *sp, int16_t *pcm, struct sound_
                                               sp->tone_divisor, (sp->tone_divisor + 1u) / 2u);
         pcm[i] = sample;
         if (sources) {
-            static const struct sound_source none = {0, 0};
+            static const DefSoundOrigin none{};
             sources[i] = replaced ? cue.source : sp->speaker ? sp->tone_source : none;
         }
         ++sp->driver.audio_frame;

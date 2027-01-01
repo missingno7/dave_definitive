@@ -26,10 +26,11 @@ add_library(dave_game STATIC
     native/game/spawn.c native/game/score.c native/game/world.c native/game/items.c
     native/game/level.c native/game/transitions.c native/game/attract.c native/game/player.c
     native/game/game.c native/game/lifecycle.c native/game/ui_text.c)
-target_include_directories(dave_game PUBLIC native/game)
+target_include_directories(dave_game PUBLIC native/game "${DEF_ENGINE}/include")
 add_library(dave_rules_data STATIC native/data/logic.c native/data/lzexe.c
     native/data/layout.c native/data/sounds.c)
 target_include_directories(dave_rules_data PUBLIC native/data native/game)
+target_include_directories(dave_rules_data PUBLIC "${DEF_ENGINE}/include")
 target_link_libraries(dave_rules_data PRIVATE def::hash)
 add_library(dave_data STATIC native/data/data.c native/data/graphics.c native/data/picfile.c)
 target_link_libraries(dave_data PUBLIC dave_rules_data)

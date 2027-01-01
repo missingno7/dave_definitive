@@ -25,7 +25,7 @@ void update_score(struct game *g, struct frame_output *out)
         if (g->lives < MAX_LIVES_SHOWN) {
             out_draw(out, DRAW_XOR_SPRITE, g->lives * 16 + 0x100, 0, SPRITE_STATUS, STATUS_LIFE);
             g->lives++;
-            out_sound(out, 0xC);
+            out_interface_sound(out, 0xC);
         }
     }
     if (g->score > SCORE_CAP)

@@ -133,7 +133,7 @@ std::span<const def::Stereo> Session::stereo(bool spatial) {
     auto block = std::span(output).first(produced);
     def::stereo_pcm(std::span(pcm).first(produced), block, [&](size_t i) {
         const auto& source = sources[i];
-        return spatial && source.positioned ? def::screen_balance(source.x, 0, PRESENT_WIDTH)
+        return spatial && source.kind == DEF_SOUND_OBJECT ? def::screen_balance(source.x, 0, PRESENT_WIDTH)
                                             : def::StereoBalance{};
     });
     return block;

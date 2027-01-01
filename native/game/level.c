@@ -118,6 +118,7 @@ void init_game_state(struct game *g, struct frame_output *out)
 
 void load_level(struct game *g, const struct resources *r, struct frame_output *out)
 {
+    ++g->level_instance;
     (void)r; /* live maps are owned by game (D8) */
     int16_t L = g->level.index;
     int valid = level_valid(L);
@@ -277,14 +278,14 @@ void show_high_scores(struct game *g, const struct world_io *io, int with_sound,
     out_sound(out, SOUND_WAIT);
     while (io && io->sound_busy && io->sound_busy(io->ctx, sequence_time(out))) { SEQ_IDLE(1); }
     if (with_sound)
-        out_sound(out, 0xB);
+        out_interface_sound(out, 0xB);
     for (int i = 4; i < 0x1A; i += 2)
         out_draw(out, DRAW_CENTERED_WINDOW, i, i / 2, 0, 0);
     out_draw(out, DRAW_TEXT_CURSOR, 0x10, 6, 0xC, 0);
     out_draw(out, DRAW_PRINT_STRING, TEXT_HIGH_SCORES, 0, 0, 0);
     for (s->i = 0; s->i < SCORE_ENTRIES; s->i++) {
         if (with_sound)
-            out_sound(out, 6);
+            out_interface_sound(out, 6);
         out_hiscore_row(out, g, s->i);
         if (with_sound) {
             out_sound(out, SOUND_WAIT);

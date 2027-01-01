@@ -111,7 +111,7 @@ void check_warp_transition(struct game *g, const struct resources *r, const stru
     g->dave.x = 0x90;
     out_draw(out, DRAW_DAVE, g->dave.x, g->dave.y, 0, 0);
     for (s->i = 0; s->i < 30; s->i++) { SEQ_WAIT(3); }
-    out_sound(out, 2);
+    out_interface_sound(out, 2);
     while (g->dave.y < TUBE_FALL_END) {
         SEQ_WAIT(4);
         out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
@@ -243,7 +243,7 @@ void level_complete(struct game *g, const struct resources *r, const struct worl
     g->dave.y = 0x50;
     dave_set_pose(g, POSE_WALK_RIGHT, g->dave.anim_frame, out);
     out_draw(out, DRAW_DAVE, g->dave.x, g->dave.y, 0, 0);
-    out_sound(out, 10);
+    out_interface_sound(out, 10);
     for (g->dave.x = CORRIDOR_START_X; g->dave.x < CORRIDOR_END_X; g->dave.x += 2) {
         for (s->i = 0; s->i < 3; s->i++) { SEQ_WAIT(2); }
         out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
@@ -255,7 +255,7 @@ void level_complete(struct game *g, const struct resources *r, const struct worl
         dave_set_pose(g, POSE_WALK_RIGHT, g->dave.anim_frame, out);
         out_draw(out, DRAW_DAVE, g->dave.x, g->dave.y, 0, 0);
         if (g->dave.x % 5 == 4)
-            out_sound(out, 4);
+            out_interface_sound(out, 4);
     }
     out_sound(out, SOUND_STOP);
 

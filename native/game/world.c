@@ -61,7 +61,8 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
                 out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
                 spawn_explosion(g, g->dave.x, (int16_t)(g->dave.y + 3), EXPLOSION_DAVE, out);
                 spawn_explosion(g, m->x, m->y, (int16_t)(i + 1), out);
-                out_sound_at(out, COLLISION_SOUND, m->x + box_w(g) / 2, MONSTER_VISUAL_SLOT + (unsigned)i);
+                out_sound_at(out, COLLISION_SOUND, dave_origin(g, MONSTER_VISUAL_SLOT + (unsigned)i,
+                    dave_actor_key(out->visual_mode, 24 + g->level.index), m->x + box_w(g) / 2, m->y));
             }
         }
     }
@@ -81,7 +82,8 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
                 s->active = 0;
                 m->active = 0;
                 spawn_explosion(g, m->x, m->y, (int16_t)(i + 1), out);
-                out_sound_at(out, COLLISION_SOUND, m->x + box_w(g) / 2, MONSTER_VISUAL_SLOT + (unsigned)i);
+                out_sound_at(out, COLLISION_SOUND, dave_origin(g, MONSTER_VISUAL_SLOT + (unsigned)i,
+                    dave_actor_key(out->visual_mode, 24 + g->level.index), m->x + box_w(g) / 2, m->y));
                 /* int multiply, sign-extended into the unsigned long score */
                 g->score += (uint32_t)(int32_t)(int16_t)((g->level.index + 1) * 100);
                 update_score(g, out);
@@ -101,7 +103,8 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
                 /* animated monster shot: set 2 flying left, set 1 right */
                 out_draw(out, DRAW_XOR_SPRITE, s->x, s->y, s->dir == 0 ? SPRITE_SHOT_LEFT : SPRITE_SHOT_RIGHT, s->frame);
                 s->active = 0;
-                out_sound_at(out, COLLISION_SOUND, g->dave.x + DAVE_W / 2, DAVE_VISUAL_SLOT);
+                out_sound_at(out, COLLISION_SOUND, dave_origin(g, DAVE_VISUAL_SLOT,
+                    dave_actor_key(out->visual_mode, 20), g->dave.x + DAVE_W / 2, g->dave.y));
                 out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
                 spawn_explosion(g, g->dave.x, (int16_t)(g->dave.y + 3), EXPLOSION_DAVE, out);
                 g->dave.state = DAVE_KILLED;

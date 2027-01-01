@@ -14,6 +14,7 @@
 #define DAVE_OUTPUT_H
 
 #include <stdint.h>
+#include <definitive/sound_origin.h>
 #include "state.h"
 
 enum draw_op {
@@ -211,13 +212,6 @@ struct draw_cmd {
 #define OUTPUT_MAX_VIEWS 4
 #define OUTPUT_MAX_SCORE_ROWS (2 * SCORE_ENTRIES)
 
-/* Optional logical view position captured at the request, independent of drawing. */
-struct sound_source {
-    int16_t x;
-    uint8_t positioned;
-    uint16_t visual_slot; /* zero for a cue with no published emitter */
-};
-
 struct frame_output {
     uint16_t retraces;    /* vertical retraces the original waited for during this
                              call (WaitVBL count); explicit so the per-retrace
@@ -235,7 +229,8 @@ struct frame_output {
     struct score_record score_rows[OUTPUT_MAX_SCORE_ROWS];
     /* Detect slot reuse even when two passes complete between retraces. */
     uint8_t spawned_shots, spawned_explosions;
-    struct sound_source sources[OUTPUT_MAX_SOUNDS];
+    uint8_t visual_mode;
+    DefSoundOrigin sources[OUTPUT_MAX_SOUNDS];
 };
 
 static inline void out_reset_draws(struct frame_output *o)
@@ -252,26 +247,34 @@ static inline void out_draw(struct frame_output *o, uint8_t op, int a, int b, in
     }
 }
 
-static inline void out_sound(struct frame_output *o, int n)
+static inline void out_sound_at(struct frame_output *o, int n, DefSoundOrigin origin)
 {
     if (o && o->n_sounds < OUTPUT_MAX_SOUNDS) {
-        o->sources[o->n_sounds].positioned = 0;
-        o->sources[o->n_sounds].x = 0;
-        o->sources[o->n_sounds].visual_slot = 0;
+        o->sources[o->n_sounds] = origin;
         o->sounds[o->n_sounds++] = (int16_t)n;
     }
 }
 
+static inline void out_sound(struct frame_output *o, int n)
+{
+    out_sound_at(o, n, def_sound_origin(DEF_SOUND_UNKNOWN));
+}
+
+static inline void out_interface_sound(struct frame_output *o, int n)
+{
+    out_sound_at(o, n, def_sound_origin(DEF_SOUND_INTERFACE));
+}
+
 enum { DAVE_VISUAL_SLOT = 1, MONSTER_VISUAL_SLOT = 2, TILE_VISUAL_SLOT = 100 };
 
-static inline void out_sound_at(struct frame_output *o, int n, int x, unsigned visual_slot)
+static inline uint64_t dave_actor_key(unsigned mode, unsigned id)
 {
-    if (o && o->n_sounds < OUTPUT_MAX_SOUNDS) {
-        out_sound(o, n);
-        o->sources[o->n_sounds - 1].x = (int16_t)x;
-        o->sources[o->n_sounds - 1].positioned = 1;
-        o->sources[o->n_sounds - 1].visual_slot = (uint16_t)visual_slot;
-    }
+    return (UINT64_C(1) << 61) | (mode << 8) | id;
+}
+
+static inline DefSoundOrigin dave_origin(const struct game *g, unsigned slot, uint64_t definition, int x, int y)
+{
+    return def_sound_object(slot, g->level_instance, g->level_instance, definition, x, y);
 }
 
 static inline void out_level_view(struct frame_output *o, const struct game *g)

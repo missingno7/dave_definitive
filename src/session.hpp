@@ -41,7 +41,7 @@ private:
     def::IndexedCatalog art_;
     static constexpr size_t capacity = 802;
     std::array<int16_t, capacity> pcm{};
-    std::array<sound_source, capacity> sources{};
+    std::array<DefSoundOrigin, capacity> sources{};
     std::array<def::Stereo, capacity> output{};
     size_t produced{};
     static constexpr auto retrace_units = std::lcm(59920u, 70086u);

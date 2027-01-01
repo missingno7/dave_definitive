@@ -43,11 +43,13 @@ static void collect(struct game *g, int k, int16_t tile, int32_t offset,
                     int16_t view_col, int16_t row, struct frame_output *out)
 {
     const unsigned emitter = offset >= 0 ? TILE_VISUAL_SLOT + (unsigned)offset : 0;
+    const DefSoundOrigin origin = dave_origin(g, emitter, ((uint64_t)out->visual_mode << 16) | (uint16_t)tile,
+                                            view_col * 16 + 8, (row + 1) * 16 + 8);
     if (tile != TILE_DOOR) {
         g->score += (uint32_t)(int32_t)pickup_points[k];
         update_score(g, out);
         out_sound(out, SOUND_STOP);
-        out_sound_at(out, PICKUP_SOUND, view_col * 16 + 8, emitter);
+        out_sound_at(out, PICKUP_SOUND, origin);
         clear_tile(g, offset);
         out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
         out_draw(out, DRAW_TILE, view_col, row, 0, 0);
@@ -57,7 +59,7 @@ static void collect(struct game *g, int k, int16_t tile, int32_t offset,
     case TILE_TROPHY:
         if (g->inv.got_trophy == 0) {
             g->inv.got_trophy = 1;
-            out_sound_at(out, 7, view_col * 16 + 8, emitter);
+            out_sound_at(out, 7, origin);
             /* the trophy stops glittering: its animated-tile entries go inactive */
             for (int i = 0; i < ANIM_MAX_TILES && g->anim.tiles[i].count > 0; i++)
                 if (g->anim.tiles[i].first == TILE_TROPHY)
@@ -75,7 +77,7 @@ static void collect(struct game *g, int k, int16_t tile, int32_t offset,
     case TILE_GUN:
         g->inv.has_gun = 1;
         out_draw(out, DRAW_XOR_SPRITE, 0xF0, 0xAA, SPRITE_STATUS, STATUS_GUN);
-        out_sound_at(out, 12, view_col * 16 + 8, emitter);
+        out_sound_at(out, 12, origin);
         break;
     case TILE_JETPACK:
         if (g->inv.has_jetpack != 1)
@@ -86,7 +88,7 @@ static void collect(struct game *g, int k, int16_t tile, int32_t offset,
         g->inv.fuel_tick = 15;
         draw_status_meter(g, out);
         g->inv.has_jetpack = 1;
-        out_sound_at(out, 12, view_col * 16 + 8, emitter);
+        out_sound_at(out, 12, origin);
         break;
     }
 }

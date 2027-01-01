@@ -15,8 +15,7 @@ semicolons before exporting to show observations in the private browser.
 The original trace still compares indexed pictures, ordered draws, state and
 sound requests. The descriptions do not feed those comparisons or the game.
 
-Sound starts carry the Dave, monster or map-cell slot where their rules
-supply one. A consumed pickup can be found in the preceding publication.
-Menu sounds and starts whose emitter was outside both publications are
-reported as unplaced. The indexed XOR compositor and saved background under
-Dave keep ownership of the exact native picture.
+Sound starts remember the Dave, monster or map-cell identity and its place
+at the request. This includes pickups consumed in the same step. Menu cues
+are marked as interface. The indexed XOR compositor and saved background
+under Dave keep ownership of the exact native picture.

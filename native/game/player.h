@@ -62,7 +62,8 @@
 /* A sound Dave makes himself, heard from the middle of his body. */
 static inline void dave_sound(const struct game *g, struct frame_output *out, int sound)
 {
-    out_sound_at(out, sound, g->dave.x + 6, DAVE_VISUAL_SLOT);
+    out_sound_at(out, sound, dave_origin(g, DAVE_VISUAL_SLOT, dave_actor_key(out->visual_mode, 20),
+                                       g->dave.x + 6, g->dave.y));
 }
 
 /* What handle_menu_key decided; the caller runs the menu (they are

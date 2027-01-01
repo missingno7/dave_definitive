@@ -153,6 +153,7 @@ struct game {
     struct player dave;
     struct inventory inv;
     struct level_state level;
+    uint64_t level_instance;
     /* D8: the live maps of ALL levels for the whole program run (the
      * original's g_levels records, edited in place). They start as the
      * resource maps; pickups edit the current one; restore_level_map undoes

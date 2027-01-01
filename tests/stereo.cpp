@@ -32,26 +32,26 @@ static void arbitration() {
     };
     auto check = [&](int origin) {
         int16_t pcm{};
-        sound_source source{};
+        DefSoundOrigin source{};
         CHECK(sound_render_located(speaker.get(), &pcm, &source, 1) == 1);
-        CHECK(pcm != 0 && source.positioned && source.x == origin);
+        CHECK(pcm != 0 && source.kind == DEF_SOUND_OBJECT && source.x == origin);
     };
-    out_sound_at(&events, 1, 13, 0);
+    out_sound_at(&events, 1, def_sound_object(0, 0, 0, 0, 13, 0));
     out_sound(&events, SOUND_WAIT);
     apply();
     check(13);
-    out_sound_at(&events, 2, 290, 0);
+    out_sound_at(&events, 2, def_sound_object(0, 0, 0, 0, 290, 0));
     out_sound(&events, SOUND_WAIT);
     apply();
     check(13); // lower priority ignored
-    out_sound_at(&events, 1, 244, 0);
+    out_sound_at(&events, 1, def_sound_object(0, 0, 0, 0, 244, 0));
     apply();
     check(13); // old divisor still connected
     out_sound(&events, SOUND_WAIT);
     apply();
     check(244);
     out_sound(&events, SOUND_PAUSE);
-    out_sound_at(&events, 2, 4, 0);
+    out_sound_at(&events, 2, def_sound_object(0, 0, 0, 0, 4, 0));
     out_sound(&events, SOUND_WAIT);
     apply();
     check(4);
@@ -63,8 +63,8 @@ static void arbitration() {
     out_sound(&events, SOUND_WAIT);
     apply();
     int16_t pcm{};
-    sound_source origin{};
-    CHECK(sound_render_located(speaker.get(), &pcm, &origin, 1) == 1 && pcm != 0 && !origin.positioned);
+    DefSoundOrigin origin{};
+    CHECK(sound_render_located(speaker.get(), &pcm, &origin, 1) == 1 && pcm != 0 && origin.kind == DEF_SOUND_UNKNOWN);
 }
 
 int main(int argc, char** argv) {

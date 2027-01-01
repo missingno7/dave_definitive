@@ -116,7 +116,6 @@ int main(int argc, char** argv) try {
         SDL_SCANCODE_DOWN, SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_RETURN};
     std::optional<def::PackCatalog> catalog;
     std::optional<def::CatalogAudit> audit;
-    std::optional<def::SceneSnapshot> previous_scene;
     if (!catalog_report.empty()) {
         catalog.emplace(dave_pack(*session, true));
         audit.emplace(*catalog);
@@ -156,23 +155,10 @@ int main(int argc, char** argv) try {
                 for (unsigned i = 0; i < session->out.n_sounds; ++i) {
                     const auto cue = session->out.sounds[i];
                     if (cue < 0) continue;
-                    def::SoundEmission event{sound_binding(cue)};
-                    const auto slot = session->out.sources[i].visual_slot;
-                    for (const auto* publication : {previous_scene ? &*previous_scene : nullptr, &scene}) {
-                        if (!slot || !publication) continue;
-                        const auto actor = std::ranges::find_if(publication->objects(), [slot](const auto& obj) {
-                            return obj.id.slot == slot;
-                        });
-                        if (actor == publication->objects().end()) continue;
-                        event.source = actor->id;
-                        event.epoch = publication->epoch();
-                        break;
-                    }
-                    audit->queue(event);
+                    audit->queue({sound_binding(cue), session->out.sources[i]});
                 }
                 audit->observe(scene);
                 audit->capture(scene, PRESENT_WIDTH, PRESENT_HEIGHT, window.scene.ready() ? 2 : 1);
-                previous_scene = std::move(scene);
             }
             for (int i = 0; session->steps > 1 && i < session->out.n_draws; ++i) {
                 const auto& draw = session->out.draws[i];
