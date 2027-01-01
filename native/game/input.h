@@ -17,7 +17,7 @@
  *                       read_mouse_input (INT 33h) or read_joystick_input
  *                       (port 201h). The original reads the device afresh at
  *                       each poll; one frame_input is one such poll.
- *   menu_key          = bioskey(1) >> 8: the scan code of the key waiting in
+ *   key               = bioskey(1): the scan and ASCII of the key waiting in
  *                       the BIOS buffer (0 = none). The original's INT 9
  *                       handler empties the BIOS buffer on every make code
  *                       before chaining to the BIOS, so at most ONE key is
@@ -53,7 +53,7 @@ enum input_dir {         /* 0..7 clockwise from north, as the original's readers
     DIR_NONE = 8
 };
 
-/* BIOS scan codes of the keys handle_menu_key acts on (frame_input.menu_key). */
+/* BIOS scan codes of the keys handle_menu_key acts on. */
 enum menu_scan {
     SCAN_ESC = 0x01, SCAN_F1 = 0x3B, SCAN_F2 = 0x3C, SCAN_F3 = 0x3D, SCAN_F9 = 0x43, SCAN_F10 = 0x44
 };
@@ -75,7 +75,7 @@ struct frame_input {
     int16_t  dir;          /* enum input_dir */
     int16_t  fire;         /* 0 / 1: the fire button (default binding Ctrl) */
     int16_t  jump;         /* 0 / 1: the jump/jetpack button (default binding Alt) */
-    int16_t  menu_key;     /* scan code of the waiting BIOS key, 0 = none */
+    int16_t  menu_key;     /* scan-only input for callers supplying no key word */
     uint32_t dos_seconds;  /* DOS time of day, seconds (D7) */
     int16_t key;           /* complete BIOS word, including ASCII; 0 = empty */
     uint8_t sound_busy;    /* logical speaker: WaitSound completion */

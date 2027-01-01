@@ -258,14 +258,13 @@ void dave_pack_views(def::PackCatalog& catalog, const fs::path& data) {
                     } else {
                         Assets originals(data);
                         auto& g = session.state;
-                        world_io io{};
+                        frame_input input{};
                         g.seq = {};
-                        g.seq.stepping = 1;
                         init_game_state(&g, &session.out);
                         g.mode = MODE_PLAY;
                         g.level.index = level;
                         load_level(&g, &originals.data.game, &session.out);
-                        redraw_screen(&g, &io, &session.out);
+                        redraw_screen(&g, &input, &session.out);
                         session.apply_picture();
                     }
                     std::vector<def::Color> pixels(PRESENT_PIXELS);

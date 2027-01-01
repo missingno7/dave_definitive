@@ -4,11 +4,7 @@
  *
  * Each pipeline call keeps the original's algorithm and order of effects;
  * drawing becomes draw commands (output.h) in the original call order, sounds
- * go through out_sound. Calls that wait for retraces add them to
- * out->retraces, and every wait is written as an explicit loop over retraces
- * whose input comes from `struct world_io` (polled with the number of
- * retraces waited so far in this call), so the per-retrace restructuring of
- * state-model D2 is mechanical.
+ * go through out_sound. Waiting routines resume with the next input sample.
  *
  * Originals (src/DAVE.C, census ids): check_collisions F_37ED, pick_up_items
  * F_3FD5, level_complete F_3BA3, check_warp_transition F_34CB, attract_mode
@@ -27,33 +23,18 @@
 #include "shots.h"           /* shot_spawn = spawn_object, shot_owner_exists = object_exists (N1) */
 #include "state.h"
 
-/* ---- input seen by the waiting loops (D2, D7) ---- */
-
-/* `retrace` is the number of retraces this call has waited so far
- * (out->retraces when the original polls). */
-struct world_io {
-    void *ctx;
-    struct frame_input (*player)(void *ctx, uint32_t retrace);  /* get_player_input(1): dir,
-                                                                  fire, jump (input.h) */
-    int16_t  (*key_peek)(void *ctx, uint32_t retrace);   /* bioskey(1): 0 = no key waiting,
-                                                            else scan << 8 | ascii */
-    void     (*key_take)(void *ctx, uint32_t retrace);   /* bioskey(0) */
-    uint32_t (*clock)(void *ctx, uint32_t retrace);      /* time(NULL), Borland time_t (D7) */
-    struct settings *settings; /* external D6 object, not gameplay state */
-    void (*flush_keys)(void *ctx); /* flush_keyboard: clears buffer and key table */
-    int (*sound_busy)(void *ctx, uint32_t retrace); /* NULL: already complete */
-};
-
-static inline uint32_t sequence_time(const struct frame_output *out)
+static inline void take_key(struct frame_input *input, struct frame_output *out)
 {
-    return (uint32_t)out->retraces + out->idle_retraces;
+    input->key = 0;
+    out->key_taken = 1;
 }
 
-static inline void sequence_flush(const struct world_io *io, struct frame_output *out)
+static inline void flush_keys(struct frame_input *input, struct frame_output *out)
 {
+    take_key(input, out);
+    input->dir = DIR_NONE;
+    input->fire = input->jump = input->held_scan = 0;
     out->keyboard_flush = 1;
-    if (io->flush_keys) io->flush_keys(io->ctx);
-    else io->key_take(io->ctx, sequence_time(out));
 }
 
 /* ---- objects ---- */
@@ -97,19 +78,19 @@ void level_maps_init(struct game *g, const struct resources *r);
 /* movmem(g_tiles, g_level, 1000): put the pristine map back into the live one */
 void restore_level_map(struct game *g);
 void draw_actors(const struct game *g, struct frame_output *out);
-void redraw_screen(struct game *g, const struct world_io *io, struct frame_output *out);
-void wait_for_input(struct game *g, const struct world_io *io, struct frame_output *out);
-void show_high_scores(struct game *g, const struct world_io *io, int with_sound, struct frame_output *out);
+void redraw_screen(struct game *g, struct frame_input *input, struct frame_output *out);
+void wait_for_input(struct game *g, struct frame_input *input, struct frame_output *out);
+void show_high_scores(struct game *g, struct frame_input *input, int with_sound, struct frame_output *out);
 
 /* ---- pipeline calls ---- */
 
 void check_collisions(struct game *g, const struct resources *r, struct frame_output *out);
 void pick_up_items(struct game *g, const struct resources *r, struct frame_output *out);
-void level_complete(struct game *g, const struct resources *r, const struct world_io *io,
+void level_complete(struct game *g, const struct resources *r, struct frame_input *input,
                     struct frame_output *out);
-void check_warp_transition(struct game *g, const struct resources *r, const struct world_io *io,
+void check_warp_transition(struct game *g, const struct resources *r, struct frame_input *input,
                            struct frame_output *out);
-void attract_mode(struct game *g, const struct resources *r, const struct world_io *io,
+void attract_mode(struct game *g, const struct resources *r, struct frame_input *input,
                   struct frame_output *out);
 
 /* ---- constant tables (game_constant, DAVE.C initialised data) ---- */

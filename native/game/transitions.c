@@ -66,7 +66,7 @@ static void blank_view(struct frame_output *out)
             out_draw(out, DRAW_TILE, x, y, 0, 0);
 }
 
-void check_warp_transition(struct game *g, const struct resources *r, const struct world_io *io,
+void check_warp_transition(struct game *g, const struct resources *r, struct frame_input *input,
                            struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.warp;
@@ -143,13 +143,13 @@ void check_warp_transition(struct game *g, const struct resources *r, const stru
     out_level_view(out, g);
     draw_actors(g, out);
     g->dave.state = (uint16_t)((g->dave.state & 0xE0) | DAVE_FALL);
-    SEQ_CALL(21, wait_for_input(g, io, out));
+    SEQ_CALL(21, wait_for_input(g, input, out));
     g->level.in_warp_zone = 1;
     s->pc = 0;
 }
 
 /* The ending after level 10: a lit tile chasing round the border until Space. */
-static void ending(struct game *g, const struct world_io *io, struct frame_output *out)
+static void ending(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     int16_t xs[BORDER_PATH + 3], ys[BORDER_PATH + 3];
     /* the border path, built exactly as the original builds it (U-G8) */
@@ -183,20 +183,19 @@ static void ending(struct game *g, const struct world_io *io, struct frame_outpu
     do {
         if (s->frame % 4 == 0)
             SEQ_WAIT(1);
-        key = (int8_t)io->key_peek(io->ctx, sequence_time(out));   /* char: the ASCII byte */
+        key = (int8_t)input->key;   /* char: the ASCII byte */
         if (++s->frame > 3)
             s->frame = 0;
         out_draw(out, DRAW_TILE, xs[s->pos], ys[s->pos], s->frame + 10, 0);
         if (++s->pos > BORDER_PATH - 1)
             s->pos = 0;
-        (void)io->player(io->ctx, sequence_time(out));   /* polled, result unused */
     } while (key != ' ');
-    io->key_take(io->ctx, sequence_time(out));
+    take_key(input, out);
     g->game_over = 1;
     s->pc = 0;
 }
 
-void level_complete(struct game *g, const struct resources *r, const struct world_io *io,
+void level_complete(struct game *g, const struct resources *r, struct frame_input *input,
                     struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.complete;
@@ -271,9 +270,9 @@ void level_complete(struct game *g, const struct resources *r, const struct worl
         SEQ_WAIT(3);
     out_level_view(out, g);
     draw_actors(g, out);
-        SEQ_CALL(21, wait_for_input(g, io, out));
+        SEQ_CALL(21, wait_for_input(g, input, out));
     } else {
-        SEQ_CALL(22, ending(g, io, out));
+        SEQ_CALL(22, ending(g, input, out));
     }
     s->pc = 0;
 }

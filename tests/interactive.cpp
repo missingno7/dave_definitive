@@ -637,7 +637,6 @@ int main(int argc, char** argv) {
     // Drive the real score cursor through game_program_tick after a seeded loss.
     auto& game = w.session->state;
     game.seq = {};
-    game.seq.stepping = 1;
     game.seq.program.pc = 2;
     game.score = 98765;
     for (int i = 0; i < 1200 && !w.entering_initials(); ++i) w.advance();

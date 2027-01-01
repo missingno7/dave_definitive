@@ -239,21 +239,7 @@ static int prev_dir_is_right(const struct player *d)
 static int16_t shift_right_6(int b) { return (int16_t)(b >= 0 ? b / 64 : -((-b + 63) / 64)); }
 
 /* Compatibility classification; the resumable original handler is game_handle_menu. */
-static enum menu_request menu_request_for_key(const struct game *g, const struct frame_input *in)
-{
-    switch (in->menu_key) {
-    case SCAN_F1: return MENU_HELP;
-    case SCAN_F2: return MENU_CONTROL_PANEL;
-    case SCAN_F3: return MENU_RESTART;
-    case SCAN_F9: return MENU_PAUSE;
-    case SCAN_ESC:
-    case SCAN_F10: return MENU_QUIT;
-    default:
-        return g->mode == MODE_DEMO && in->menu_key != 0 ? MENU_END_DEMO : MENU_NONE;
-    }
-}
-
-enum menu_request player_process_input(struct game *g, const struct resources *r,
+void player_process_input(struct game *g, const struct resources *r,
                                        const struct frame_input *in, struct frame_output *out)
 {
     struct player *d = &g->dave;
@@ -338,7 +324,6 @@ enum menu_request player_process_input(struct game *g, const struct resources *r
         }
     }
 
-    return menu_request_for_key(g, in);
 }
 
 /* ---- move_dave: one branch per movement bit, in the original's order ---- */
@@ -905,8 +890,8 @@ void player_update_jetpack(struct game *g, struct frame_output *out)
 
 /* ---- handle_death -------------------------------------------------------- */
 
-enum death_result player_handle_death(struct game *g, const struct resources *r,
-                                      const struct world_io *io, struct frame_output *out)
+void player_handle_death(struct game *g, const struct resources *r,
+                                      struct frame_input *input, struct frame_output *out)
 {
     struct player *d = &g->dave;
 
@@ -918,10 +903,10 @@ enum death_result player_handle_death(struct game *g, const struct resources *r,
     }
 
     if (d->state & DAVE_ALIVE)
-        SEQ_DONE_VALUE(DEATH_NOTHING);
+        SEQ_DONE();
     d->death_timer = (int16_t)(d->death_timer - 1);   /* 16-bit: wraps */
     if (d->death_timer != 0)
-        SEQ_DONE_VALUE(DEATH_NOTHING);
+        SEQ_DONE();
 
     if (g->lives > 0)
         xor_sprite(out, (g->lives - 1) * 16 + 0x100, 0, SPRITE_STATUS, 6);   /* life icon */
@@ -935,7 +920,7 @@ enum death_result player_handle_death(struct game *g, const struct resources *r,
             xor_sprite(out, 0xF0, 0xAA, SPRITE_STATUS, 1);
         g->game_over = 1;
         restore_level_map(g);
-        SEQ_DONE_VALUE(DEATH_GAME_OVER);
+        SEQ_DONE();
     }
 
     /* restart at the level start: monsters back to level coordinates */
@@ -963,9 +948,9 @@ enum death_result player_handle_death(struct game *g, const struct resources *r,
         g->explosions[i].active = 0;
     for (int i = 0; i < SHOT_COUNT; i++)
         g->shots[i].active = 0;
-    SEQ_WAIT_VALUE(1, DEATH_NOTHING);
+    SEQ_WAIT(1);
     out_level_view(out, g);
     draw_actors(g, out);
-    SEQ_CALL_VALUE(2, wait_for_input(g, io, out), DEATH_NOTHING);
-    SEQ_DONE_VALUE(DEATH_RESTARTED);
+    SEQ_CALL(2, wait_for_input(g, input, out));
+    SEQ_DONE();
 }

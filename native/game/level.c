@@ -226,7 +226,7 @@ static const int8_t title_logo[7][10] = {
     {0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x06, 0x12},
 };
 
-void redraw_screen(struct game *g, const struct world_io *io, struct frame_output *out)
+void redraw_screen(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.screen;
     switch (s->pc) {
@@ -249,7 +249,7 @@ void redraw_screen(struct game *g, const struct world_io *io, struct frame_outpu
                 g->monsters[i].shown_frame = 0;   /* g_monsters.sprite reset to frame 0 */
         draw_actors(g, out);
         if (g->mode == MODE_SCORES)
-            SEQ_CALL(1, show_high_scores(g, io, 0, out));
+            SEQ_CALL(1, show_high_scores(g, input, 0, out));
     }
     if (g->mode == MODE_TITLE) {
         out_draw(out, DRAW_TEXT_XOR, -1, 0, 0, 0);
@@ -266,7 +266,7 @@ void redraw_screen(struct game *g, const struct world_io *io, struct frame_outpu
     s->pc = 0;
 }
 
-void show_high_scores(struct game *g, const struct world_io *io, int with_sound, struct frame_output *out)
+void show_high_scores(struct game *g, struct frame_input *input, int with_sound, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.scores;
     switch (s->pc) {
@@ -276,7 +276,7 @@ void show_high_scores(struct game *g, const struct world_io *io, int with_sound,
     default: break;
     }
     out_sound(out, SOUND_WAIT);
-    while (io && io->sound_busy && io->sound_busy(io->ctx, sequence_time(out))) { SEQ_IDLE(1); }
+    while (input->sound_busy) { SEQ_IDLE(1); }
     if (with_sound)
         out_interface_sound(out, 0xB);
     for (int i = 4; i < 0x1A; i += 2)
@@ -290,15 +290,15 @@ void show_high_scores(struct game *g, const struct world_io *io, int with_sound,
         if (with_sound) {
             out_sound(out, SOUND_WAIT);
             /* PlaySound reaches the logical clock at the boundary, before the next busy check. */
-            if (g->seq.stepping && io && io->sound_busy) { SEQ_IDLE(3); }
-            while (io && io->sound_busy && io->sound_busy(io->ctx, sequence_time(out))) { SEQ_IDLE(2); }
+            SEQ_IDLE(3);
+            while (input->sound_busy) { SEQ_IDLE(2); }
         }
     }
     s->pc = 0;
 }
 
 
-void wait_for_input(struct game *g, const struct world_io *io, struct frame_output *out)
+void wait_for_input(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.wait_input;
     switch (s->pc) {
@@ -307,9 +307,8 @@ void wait_for_input(struct game *g, const struct world_io *io, struct frame_outp
     default: break;
     }
 
-    if (io->key_peek(io->ctx, sequence_time(out)))
-        io->key_take(io->ctx, sequence_time(out));
-    struct frame_input in;
+    if (input->key)
+        take_key(input, out);
     do {
         /* Dave blinks: 10 retraces hidden, 10 shown; the level keeps animating */
         out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
@@ -322,8 +321,7 @@ void wait_for_input(struct game *g, const struct world_io *io, struct frame_outp
             SEQ_WAIT(2);
             anim_step(&g->anim, g->level.scroll_x, out);
         }
-        in = io->player(io->ctx, sequence_time(out));
-    } while (in.dir == 8 && io->key_peek(io->ctx, sequence_time(out)) == 0);
+    } while (input->dir == DIR_NONE && input->key == 0);
     if ((g->dave.state & DAVE_FALL) == DAVE_FALL)
         dave_sound(g, out, 2);
     s->pc = 0;

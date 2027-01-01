@@ -15,8 +15,8 @@
  *    {3501, 7002} (U-M1 item 4); the original then reads offsets[5] = the
  *    first word of demo 0 (0x2002) as the stream position, and the level
  *    byte at 0x2002 lies in the far segment after the bank (the CGA tileset):
- *    it is 2, kept as the named constant below;
- *  - `time(NULL)` is an input (state-model D7): io->clock, Borland time_t;
+ *    it is 2 in the supported edition;
+ *  - `time(NULL)` is an input (state-model D7): input time, Borland time_t;
  *    srand takes its low 16 bits;
  *  - handle_menu_key is polled every 6 retraces on the title, and every
  *    retrace on the scores screen; its continuation resumes this same loop.
@@ -48,13 +48,7 @@ static int16_t demo_word(const struct resources *r, int32_t pos)
     return (int16_t)((uint8_t)demo_byte(r, pos) | (uint8_t)demo_byte(r, pos + 1) << 8);
 }
 
-static int16_t any_input(const struct world_io *io, uint32_t retrace)
-{
-    struct frame_input s = io->player(io->ctx, retrace);
-    return io->key_peek(io->ctx, retrace) != 0 || s.fire;
-}
-
-static void start_game(struct game *g, const struct resources *r, const struct world_io *io,
+static void start_game(struct game *g, const struct resources *r, struct frame_input *input,
                        struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.start;
@@ -66,12 +60,12 @@ static void start_game(struct game *g, const struct resources *r, const struct w
 
     g->mode = MODE_PLAY;
     load_level(g, r, out);
-    SEQ_CALL(51, redraw_screen(g, io, out));
-    SEQ_CALL(21, wait_for_input(g, io, out));
+    SEQ_CALL(51, redraw_screen(g, input, out));
+    SEQ_CALL(21, wait_for_input(g, input, out));
     s->pc = 0;
 }
 
-void attract_mode(struct game *g, const struct resources *r, const struct world_io *io,
+void attract_mode(struct game *g, const struct resources *r, struct frame_input *input,
                   struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.attract;
@@ -91,17 +85,17 @@ void attract_mode(struct game *g, const struct resources *r, const struct world_
     s->n = 0;
 
     if (g->mode == MODE_SCORES) {
-        SEQ_CALL(30, show_high_scores(g, io, 1, out));
+        SEQ_CALL(30, show_high_scores(g, input, 1, out));
         for (s->i = 0; s->i < SCORES_RETRACES; s->i++) {
             SEQ_WAIT(1);
-            SEQ_CALL(31, game_handle_menu(g, r, io, out));
+            SEQ_CALL(31, game_handle_menu(g, r, input, out));
             if (g->seq.quit) SEQ_DONE();
-            if ((s->n = any_input(io, sequence_time(out))) != 0)
+            if ((s->n = input->key || input->fire))
                 break;
         }
         if (s->n) {
             init_game_state(g, out);
-            SEQ_CALL(21, start_game(g, r, io, out));
+            SEQ_CALL(21, start_game(g, r, input, out));
             SEQ_DONE();
         }
         g->mode++;                      /* falls through into the title */
@@ -109,29 +103,29 @@ void attract_mode(struct game *g, const struct resources *r, const struct world_
     if (g->mode != MODE_TITLE)
         SEQ_DONE();
 
-    SEQ_CALL(51, redraw_screen(g, io, out));
+    SEQ_CALL(51, redraw_screen(g, input, out));
     /* DOS increments uninitialized DI here; keep the observed starting tile phase. */
-    s->j = io->settings && io->settings->video_mode != 2 ? 2 : 0;
+    s->j = input->settings && input->settings->video_mode != 2 ? 2 : 0;
     for (s->i = 0; s->i < TITLE_STEPS; s->i++) {
         for (s->k = 0; s->k < TITLE_RETRACES_PER_STEP; s->k++)
             SEQ_WAIT(2);
-        SEQ_CALL(32, game_handle_menu(g, r, io, out));
+        SEQ_CALL(32, game_handle_menu(g, r, input, out));
         if (g->seq.quit) SEQ_DONE();
         out_draw(out, DRAW_PIC, 0x68, 0, PIC_TITLE_ANIM, s->i & 3);
         s->j++;
         out_draw(out, DRAW_TILE, 8, 7, (s->j & 3) + 6, 0);
         out_draw(out, DRAW_TILE, 0xD, 9, (s->j & 3) + 6, 0);
-        if ((s->n = any_input(io, sequence_time(out))) != 0)
+        if ((s->n = input->key || input->fire))
             break;
     }
     init_game_state(g, out);
     if (s->n) {
-        SEQ_CALL(22, start_game(g, r, io, out));
+        SEQ_CALL(22, start_game(g, r, input, out));
         SEQ_DONE();
     }
 
     /* no input: a random demo */
-    rng_srand(g, (uint16_t)io->clock(io->ctx, sequence_time(out)));
+    rng_srand(g, (uint16_t)input->dos_seconds);
     int16_t count = demo_byte(r, 0);
     int16_t pick = rng_scaled(g, count);
     g->demo.pos = demo_word(r, (int32_t)pick * 4 + 4);
@@ -139,6 +133,6 @@ void attract_mode(struct game *g, const struct resources *r, const struct world_
     g->level.index = demo_byte(r, (uint16_t)g->demo.pos);
     g->demo.pos++;
     load_level(g, r, out);
-    SEQ_CALL(52, redraw_screen(g, io, out));
+    SEQ_CALL(52, redraw_screen(g, input, out));
     s->pc = 0;
 }

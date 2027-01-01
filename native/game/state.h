@@ -133,7 +133,7 @@ struct calibration_sequence {
     int16_t stick, color, i, x1, y1, x2, y2;
 };
 struct sequence {
-    uint8_t stepping, yielded, quit;
+    uint8_t yielded, quit;
     uint32_t tick_heads;
     struct sequence_frame tick, attract, start, scroll, move, walk, fall, jump, climb, fly;
     struct sequence_frame finish, redraw, screen, death, wait_input, complete, warp, ending;

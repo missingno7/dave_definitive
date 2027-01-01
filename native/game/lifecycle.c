@@ -56,7 +56,7 @@ static int upper_ascii(int key)
 
 /* wait_key_cursor: five retraces for each of chars 9..12, then peek again.
  * The returned BIOS word is retained in seq.cursor.key for the caller. */
-static void wait_key_cursor(struct game *g, const struct world_io *io, struct frame_output *out)
+static void wait_key_cursor(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.cursor;
     switch (s->pc) {
@@ -65,13 +65,13 @@ static void wait_key_cursor(struct game *g, const struct world_io *io, struct fr
     }
     do {
         s->i = 9;
-        while ((s->key = io->key_peek(io->ctx, sequence_time(out))) == 0 && s->i < 13) {
+        while ((s->key = input->key) == 0 && s->i < 13) {
             out_draw(out, DRAW_CHAR, -1, -1, s->i++, 0);
             for (s->j = 0; s->j < 5; s->j++) { SEQ_WAIT(1); }
         }
     } while (s->key == 0);
     out_draw(out, DRAW_CHAR, -1, -1, ' ', 0);
-    io->key_take(io->ctx, sequence_time(out));
+    take_key(input, out);
     s->pc = 0;
 }
 
@@ -132,11 +132,10 @@ static void draw_panel(struct game *g, const struct settings *set, struct frame_
         out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
 }
 
-static void calibrate_joystick(struct game *g, const struct world_io *io, struct frame_output *out)
+static void calibrate_joystick(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     struct calibration_sequence *s = &g->seq.calibration;
-    struct settings *set = io->settings;
-    struct frame_input in;
+    struct settings *set = input->settings;
     switch (s->pc) {
     case 1: goto resume_1; case 2: goto resume_2; case 3: goto resume_3;
     case 4: goto resume_4; case 5: goto resume_5; default: break;
@@ -150,12 +149,11 @@ static void calibrate_joystick(struct game *g, const struct world_io *io, struct
         out_draw(out, DRAW_CHAR, -1, -1, s->color, 0);
         for (s->i = 0; s->i < 3; s->i++) { SEQ_WAIT(1); }
         if (++s->color == 23) s->color = 15;
-        in = io->player(io->ctx, sequence_time(out));
-        s->x1 = in.joystick[s->stick].x; s->y1 = in.joystick[s->stick].y;
-        if (in.escape_down) goto done;
-    } while (in.joystick[s->stick].fire != 1);
+        s->x1 = input->joystick[s->stick].x; s->y1 = input->joystick[s->stick].y;
+        if (input->escape_down) goto done;
+    } while (input->joystick[s->stick].fire != 1);
     out_draw(out, DRAW_CHAR, -1, -1, ' ', 0);
-    while (io->player(io->ctx, sequence_time(out)).joystick[s->stick].fire != 0) { SEQ_IDLE(2); }
+    while (input->joystick[s->stick].fire != 0) { SEQ_IDLE(2); }
     for (s->i = 0; s->i < 2; s->i++) { SEQ_WAIT(3); }
     for (int text = TEXT_JOYSTICK_5; text <= TEXT_JOYSTICK_7; text++)
         out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
@@ -163,12 +161,11 @@ static void calibrate_joystick(struct game *g, const struct world_io *io, struct
         out_draw(out, DRAW_CHAR, -1, -1, s->color, 0);
         for (s->i = 0; s->i < 3; s->i++) { SEQ_WAIT(4); }
         if (++s->color == 23) s->color = 15;
-        in = io->player(io->ctx, sequence_time(out));
-        s->x2 = in.joystick[s->stick].x; s->y2 = in.joystick[s->stick].y;
-        if (in.escape_down) goto done;
-    } while (in.joystick[s->stick].fire != 1);
+        s->x2 = input->joystick[s->stick].x; s->y2 = input->joystick[s->stick].y;
+        if (input->escape_down) goto done;
+    } while (input->joystick[s->stick].fire != 1);
     out_draw(out, DRAW_CHAR, -1, -1, ' ', 0);
-    while (io->player(io->ctx, sequence_time(out)).joystick[s->stick].fire != 0) { SEQ_IDLE(5); }
+    while (input->joystick[s->stick].fire != 0) { SEQ_IDLE(5); }
     int dx = (int16_t)(s->x2 - s->x1) / 4, dy = (int16_t)(s->y2 - s->y1) / 4;
     set->joy_xmin[s->stick] = (int16_t)(s->x1 + dx);
     set->joy_xmax[s->stick] = (int16_t)(s->x2 - dx);
@@ -176,15 +173,15 @@ static void calibrate_joystick(struct game *g, const struct world_io *io, struct
     set->joy_ymax[s->stick] = (int16_t)(s->y2 - dy);
     out->settings_changed = 1;
 done:
-    sequence_flush(io, out);
+    flush_keys(input, out);
     out_draw(out, DRAW_CLEAR_TEXT_WINDOW, 0, 0, 0, 0);
     s->pc = 0;
 }
 
-static void configure_control(struct game *g, const struct world_io *io, struct frame_output *out)
+static void configure_control(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.config;
-    struct settings *set = io->settings;
+    struct settings *set = input->settings;
     switch (s->pc) {
     case 1: goto resume_1;
     case 2: goto resume_2;
@@ -203,15 +200,15 @@ static void configure_control(struct game *g, const struct world_io *io, struct 
         }
         do {
             out_draw(out, DRAW_TEXT_CURSOR, 29, 18, -1, 0); /* savex/savey after the prompt */
-            SEQ_CALL(1, wait_key_cursor(g, io, out));
+            SEQ_CALL(1, wait_key_cursor(g, input, out));
             s->key = g->seq.cursor.key & 255;
             if (s->key < '0' || s->key > '9') break;
             s->n = s->key - '0';
             out_draw(out, DRAW_CHAR, -1, -1, s->key, 0);
             out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_13, 0, 0, 0);
-            sequence_flush(io, out);
-            while ((s->key = io->player(io->ctx, sequence_time(out)).held_scan) == 0) { SEQ_IDLE(2); }
-            sequence_flush(io, out);
+            flush_keys(input, out);
+            while ((s->key = input->held_scan) == 0) { SEQ_IDLE(2); }
+            flush_keys(input, out);
             out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_14, 0, 0, 0);
             set->keys[s->n] = (uint8_t)s->key;
             out->settings_changed = 1;
@@ -226,24 +223,24 @@ static void configure_control(struct game *g, const struct world_io *io, struct 
         for (int text = TEXT_MOUSE_0; text <= TEXT_MOUSE_4; text++)
             out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
         do {
-            SEQ_CALL(3, wait_key_cursor(g, io, out));
+            SEQ_CALL(3, wait_key_cursor(g, input, out));
             s->key = g->seq.cursor.key & 255;
             if (s->key == 27) s->key = '5';
         } while (s->key < '1' || s->key > '9');
         set->mouse_deadzone = (int16_t)(15 - (s->key - '0'));
         out->settings_changed = out->reset_mouse = 1;
     } else {
-        SEQ_CALL(4, calibrate_joystick(g, io, out));
+        SEQ_CALL(4, calibrate_joystick(g, input, out));
         SEQ_DONE();
     }
     out_draw(out, DRAW_CLEAR_TEXT_WINDOW, 0, 0, 0, 0);
     s->pc = 0;
 }
 
-static void control_panel(struct game *g, const struct world_io *io, struct frame_output *out)
+static void control_panel(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.panel;
-    struct settings *set = io->settings;
+    struct settings *set = input->settings;
     static const int cols[4] = {14,20,26,32}, rows[3] = {4,9,14};
     switch (s->pc) {
     case 1: goto resume_1;
@@ -251,7 +248,7 @@ static void control_panel(struct game *g, const struct world_io *io, struct fram
     case 3: goto resume_3;
     default: break;
     }
-    sequence_flush(io, out);
+    flush_keys(input, out);
     out_sound(out, SOUND_PAUSE);
     s->i = set ? set->video_mode : 3;
     s->j = set ? set->sound_enabled : 1;
@@ -262,7 +259,7 @@ static void control_panel(struct game *g, const struct world_io *io, struct fram
     s->pos = 0; s->frame = (int16_t)(s->i - 1);
     do {
         out_draw(out, DRAW_TEXT_CURSOR, cols[s->frame] + 2, rows[s->pos] + 3, -1, 0);
-        SEQ_CALL(1, wait_key_cursor(g, io, out));
+        SEQ_CALL(1, wait_key_cursor(g, input, out));
         s->key = g->seq.cursor.key;
         int scan = (uint16_t)s->key >> 8;
         if (scan == 0x48 && --s->pos < 0) s->pos = 2;
@@ -287,7 +284,7 @@ static void control_panel(struct game *g, const struct world_io *io, struct fram
                 } else if (s->pos == 1) s->j = s->frame;
                 else {
                     s->k = s->frame;
-                    SEQ_CALL(2, configure_control(g, io, out));
+                    SEQ_CALL(2, configure_control(g, input, out));
                     draw_panel(g, set, out);
                 }
             }
@@ -298,12 +295,12 @@ static void control_panel(struct game *g, const struct world_io *io, struct fram
         set->video_mode = s->i; set->sound_enabled = s->j; set->control[0] = s->k;
         out->settings_changed = 1;
     }
-    SEQ_CALL(3, redraw_screen(g, io, out));
+    SEQ_CALL(3, redraw_screen(g, input, out));
     out_sound(out, SOUND_RESUME);
     s->pc = 0;
 }
 
-void game_handle_menu(struct game *g, const struct resources *r, const struct world_io *io,
+void game_handle_menu(struct game *g, const struct resources *r, struct frame_input *input,
                       struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.menu;
@@ -313,22 +310,22 @@ void game_handle_menu(struct game *g, const struct resources *r, const struct wo
     case 4: goto resume_4;
     default: break;
     }
-    s->key = (int16_t)((uint16_t)io->key_peek(io->ctx, sequence_time(out)) >> 8);
+    s->key = (int16_t)((uint16_t)input->key >> 8);
     switch (s->key) {
     case SCAN_F1:
         for (s->i = 1; s->i <= 3; s->i++) {
             show_help_page(s->i, out);
             do {
-                while (!io->key_peek(io->ctx, sequence_time(out))) { SEQ_IDLE(1); }
-                s->key = (int16_t)(io->key_peek(io->ctx, sequence_time(out)) & 255);
-                io->key_take(io->ctx, sequence_time(out));
+                while (!input->key) { SEQ_IDLE(1); }
+                s->key = (int16_t)(input->key & 255);
+                take_key(input, out);
             } while (s->key != ' ' && s->key != 27);
             if (s->key == 27) break;
         }
-        SEQ_CALL(51, redraw_screen(g, io, out));
+        SEQ_CALL(51, redraw_screen(g, input, out));
         break;
     case SCAN_F2:
-        SEQ_CALL(2, control_panel(g, io, out));
+        SEQ_CALL(2, control_panel(g, input, out));
         break;
     case SCAN_F3: case SCAN_ESC: case SCAN_F10: case SCAN_F9:
         s->n = s->key;
@@ -336,9 +333,9 @@ void game_handle_menu(struct game *g, const struct resources *r, const struct wo
         prompt(out, s->n == SCAN_F3 ? 25 : s->n == SCAN_F9 ? 24 : 19,
                s->n == SCAN_F3 ? 8 : s->n == SCAN_F9 ? 9 : 12,
                s->n == SCAN_F3 ? TEXT_RESTART : s->n == SCAN_F9 ? TEXT_PAUSE : TEXT_QUIT);
-        if (s->n == SCAN_F9) io->key_take(io->ctx, sequence_time(out));
+        if (s->n == SCAN_F9) take_key(input, out);
         do {
-            SEQ_CALL(3, wait_key_cursor(g, io, out));
+            SEQ_CALL(3, wait_key_cursor(g, input, out));
             s->key = (int16_t)upper_ascii(g->seq.cursor.key);
         } while (s->n == SCAN_F9 ? ((uint16_t)g->seq.cursor.key >> 8) != SCAN_F9 : s->key != 'Y' && s->key != 'N');
         if (s->n == SCAN_F3 && s->key == 'Y' && g->mode != MODE_TITLE) {
@@ -347,20 +344,20 @@ void game_handle_menu(struct game *g, const struct resources *r, const struct wo
             g->seq.quit = 1; out->quit_requested = 1;
         } else {
             if (s->n == SCAN_F9) out_draw(out, DRAW_SET_VIDEO_MODE, 0, 0, 0, 0);
-            SEQ_CALL(52, redraw_screen(g, io, out)); out_sound(out, SOUND_RESUME);
+            SEQ_CALL(52, redraw_screen(g, input, out)); out_sound(out, SOUND_RESUME);
         }
         break;
     default:
         if (g->mode == MODE_DEMO && s->key) {
             restore_level_map(g); g->mode = MODE_PLAY; out_sound(out, SOUND_STOP);
-            init_game_state(g, out); load_level(g, r, out); SEQ_CALL(53, redraw_screen(g, io, out));
-            SEQ_CALL(4, wait_for_input(g, io, out));
+            init_game_state(g, out); load_level(g, r, out); SEQ_CALL(53, redraw_screen(g, input, out));
+            SEQ_CALL(4, wait_for_input(g, input, out));
         }
     }
     s->pc = 0;
 }
 
-void game_check_high_score(struct game *g, const struct resources *r, const struct world_io *io,
+void game_check_high_score(struct game *g, const struct resources *r, struct frame_input *input,
                            struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.high_score;
@@ -384,15 +381,15 @@ void game_check_high_score(struct game *g, const struct resources *r, const stru
         record->level = (uint8_t)(g->level.index + 1);
         uint32_t score = g->score;
         for (int j = 4; j >= 0; j--) { record->digits[j] = (uint8_t)(score % 10); score /= 10; }
-        SEQ_CALL(1, show_high_scores(g, io, 1, out));
+        SEQ_CALL(1, show_high_scores(g, input, 1, out));
         out_draw(out, DRAW_TEXT_WINDOW, 0, 22, 39, 24);
         out_draw(out, DRAW_TEXT_CURSOR, 10, 23, -1, 0);
         out_draw(out, DRAW_PRINT_STRING, TEXT_HIGH_SCORE_PROMPT, 0, 0, 0);
         out_draw(out, DRAW_TEXT_CURSOR, 19, s->i * 2 + 10, -1, 0);
         s->n = 0;
-        if (io->key_peek(io->ctx, sequence_time(out))) io->key_take(io->ctx, sequence_time(out));
+        if (input->key) take_key(input, out);
         do {
-            SEQ_CALL(2, wait_key_cursor(g, io, out));
+            SEQ_CALL(2, wait_key_cursor(g, input, out));
             s->key = (int16_t)upper_ascii(g->seq.cursor.key);
             if (s->key >= ' ' && s->key <= 'Z' && s->n < 3) {
                 g->scores[s->i].initials[s->n++] = (char)s->key;
@@ -414,13 +411,12 @@ void game_check_high_score(struct game *g, const struct resources *r, const stru
         out_draw(out, DRAW_TEXT_WINDOW, 0, 22, 39, 24);
         out_draw(out, DRAW_TEXT_CURSOR, 15, 23, -1, 0);
         out_draw(out, DRAW_PRINT_STRING, TEXT_GAME_OVER, 0, 0, 0);
-        if (io->key_peek(io->ctx, sequence_time(out))) io->key_take(io->ctx, sequence_time(out));
+        if (input->key) take_key(input, out);
         for (s->i = 0; s->i < 1000; s->i++) {
             SEQ_WAIT(3);
-            struct frame_input in = io->player(io->ctx, sequence_time(out));
             monsters_step(g, r, out); shots_step(g, r, out);
             anim_step(&g->anim, g->level.scroll_x, out); explosions_step(g, r, out);
-            if (io->key_peek(io->ctx, sequence_time(out)) || in.fire) break;
+            if (input->key || input->fire) break;
         }
     }
     s->pc = 0;

@@ -256,16 +256,11 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     // Drive the original corridor and ending routines. Entering with the
     // door flag set tests presentation and cannot prove level reachability.
     auto& r = assets->data.game;
-    world_io io{};
-    io.player = [](void*, uint32_t) { frame_input in{}; in.dir = DIR_E; return in; };
-    int16_t pending = 0;
-    io.ctx = &pending;
-    io.key_peek = [](void* ctx, uint32_t) -> int16_t { return *static_cast<int16_t*>(ctx); };
-    io.key_take = [](void* ctx, uint32_t) { *static_cast<int16_t*>(ctx) = 0; };
+    frame_input input{};
+    input.dir = DIR_E;
     for (int level = 0; level < LEVEL_COUNT; ++level) {
         CHECK(g.level.index == level);
         g.seq = {};
-        g.seq.stepping = 1;
         g.level.done = 1;
         g.inv.got_trophy = 1;
         if (level) {
@@ -276,12 +271,12 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         int ending = 0;
         for (int i = 0; i < 520; ++i) {
             g.seq.yielded = 0;
-            level_complete(&g, &r, &io, &s.out);
+            level_complete(&g, &r, &input, &s.out);
             ++s.steps;
             apply();
             if (g.seq.ending.pc) {
                 check("ending");
-                if (++ending == 16) pending = 0x3920;
+                if (++ending == 16) input.key = 0x3920;
             } else if (g.seq.complete.pc == 2 && (!corridor || i % 83 == 0)) {
                 check("corridor");
                 corridor = true;
@@ -293,17 +288,16 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         }
         CHECK(corridor);
         if (level == LEVEL_COUNT - 1) {
-            CHECK(ending == 16 && g.game_over && !g.seq.ending.pc && !pending);
+            CHECK(ending == 16 && g.game_over && !g.seq.ending.pc && !input.key);
             check("ending exit");
         }
         else CHECK(!g.seq.complete.pc && g.level.index == level + 1);
     }
     g.seq = {};
-    g.seq.stepping = 1;
     g.score = 98765;
     for (int i = 0; i < 20; ++i) {
         g.seq.yielded = 0;
-        game_check_high_score(&g, &r, &io, &s.out);
+        game_check_high_score(&g, &r, &input, &s.out);
         apply();
         if (g.seq.high_score.pc == 2) break;
     }
@@ -311,48 +305,46 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     check("high score");
     bool saved = false;
     for (auto key : {0x1e61, 0x3062, 0x0e08, 0x2e63, 0x2064, 0x1c0d}) {
-        pending = int16_t(key);
-        for (int i = 0; pending && i < 10; ++i) {
+        input.key = int16_t(key);
+        for (int i = 0; input.key && i < 10; ++i) {
             g.seq.yielded = 0;
-            game_check_high_score(&g, &r, &io, &s.out);
+            game_check_high_score(&g, &r, &input, &s.out);
             saved |= s.out.scores_dirty;
             apply();
         }
-        CHECK(!pending);
+        CHECK(!input.key);
         check("initials");
     }
     CHECK(saved && !g.seq.high_score.pc);
     CHECK(std::string_view(g.score_file[0].initials, 3) == "ACD");
 
     g.seq = {};
-    g.seq.stepping = 1;
     init_game_state(&g, &s.out);
     load_level(&g, &r, &s.out);
-    redraw_screen(&g, &io, &s.out);
+    redraw_screen(&g, &input, &s.out);
     apply();
     for (int i = 0; i < 32; ++i) {
         g.seq.yielded = 0;
-        if (i == 31) pending = 0x3920;
-        game_check_high_score(&g, &r, &io, &s.out);
+        if (i == 31) input.key = 0x3920;
+        game_check_high_score(&g, &r, &input, &s.out);
         apply();
         if (i % 5 == 0) check("game over");
     }
     CHECK(!g.seq.high_score.pc);
-    pending = 0;
+    input.key = 0;
     // All four authored entry points, seeded just before the warp check.
     for (int level : {4, 7, 8, 9}) {
         g.seq = {};
-        g.seq.stepping = 1;
         init_game_state(&g, &s.out);
         g.level.index = level;
         load_level(&g, &r, &s.out);
-        redraw_screen(&g, &io, &s.out);
+        redraw_screen(&g, &input, &s.out);
         apply();
         g.dave.x = 0;
         g.dave.y = 0;
         for (int i = 0; i < 300; ++i) {
             g.seq.yielded = 0;
-            check_warp_transition(&g, &r, &io, &s.out);
+            check_warp_transition(&g, &r, &input, &s.out);
             ++s.steps;
             apply();
             if (g.seq.warp.pc == 7 || (i > 1 && !g.seq.wait_input.pc && i % 31 == 0))
@@ -364,13 +356,12 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     if (mode == 3) {
         const auto redraw = [&] {
             g.seq = {};
-            g.seq.stepping = 1;
             s.out = {};
             out_draw(&s.out, DRAW_SET_VIDEO_MODE, mode, 0, 0, 0);
             init_game_state(&g, &s.out);
             g.mode = MODE_PLAY;
             load_level(&g, &r, &s.out);
-            redraw_screen(&g, &io, &s.out);
+            redraw_screen(&g, &input, &s.out);
         };
         // The C reference rejects VGA save-under addresses past row 199.
         // Keep this clipped command case on the native indexed picture.
@@ -411,13 +402,12 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
     // fire input, jumps, enemy actions and any resulting deaths.
     for (int level = 0; level < LEVEL_COUNT; ++level) {
         g.seq = {};
-        g.seq.stepping = 1;
         s.out = {};
         init_game_state(&g, &s.out);
         g.mode = MODE_PLAY;
         g.level.index = level;
         load_level(&g, &r, &s.out);
-        redraw_screen(&g, &io, &s.out);
+        redraw_screen(&g, &input, &s.out);
         apply();
         CHECK(w.scene.ready());
         const int start = g.dave.x;

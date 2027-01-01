@@ -66,27 +66,8 @@ static inline void dave_sound(const struct game *g, struct frame_output *out, in
                                        g->dave.x + 6, g->dave.y));
 }
 
-/* What handle_menu_key decided; the caller runs the menu (they are
- * interactive sequences of their own, outside this subsystem). */
-enum menu_request {
-    MENU_NONE = 0,
-    MENU_HELP,            /* F1  -> show_help */
-    MENU_CONTROL_PANEL,   /* F2  -> control_panel */
-    MENU_RESTART,         /* F3  -> ask_restart */
-    MENU_PAUSE,           /* F9  -> pause_game */
-    MENU_QUIT,            /* F10 / Esc -> ask_quit */
-    MENU_END_DEMO,        /* any other key during a demo: restore the map, mode = play,
-                             StopSound, init_game_state, load_level, redraw_screen, wait_for_input */
-};
-
-enum death_result {
-    DEATH_NOTHING = 0,    /* alive, or the death timer still running */
-    DEATH_GAME_OVER,      /* last life lost: game_over set, map restored */
-    DEATH_RESTARTED,      /* Dave back at the start, after wait_for_input */
-};
-
 /* process_input(): `in` is this call's device sample (input.h). */
-enum menu_request player_process_input(struct game *g, const struct resources *r,
+void player_process_input(struct game *g, const struct resources *r,
                                        const struct frame_input *in, struct frame_output *out);
 
 /* move_dave() */
@@ -103,8 +84,8 @@ void player_update_jetpack(struct game *g, struct frame_output *out);
 
 /* handle_death(), its closing wait_for_input() included (world lane,
  * level.c: polls `io` once per blink, 20 retraces per round). */
-enum death_result player_handle_death(struct game *g, const struct resources *r,
-                                      const struct world_io *io, struct frame_output *out);
+void player_handle_death(struct game *g, const struct resources *r,
+                                      struct frame_input *input, struct frame_output *out);
 
 /* Dave's sprite choice (g_dave_sprite / g_dave_mask = pose, frame; D3):
  * sets game.dave.pose and emits DRAW_SET_DAVE_SPRITE. Every module that
