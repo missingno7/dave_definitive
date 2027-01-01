@@ -54,7 +54,6 @@ struct Inputs {
         mapping.device = DEVICE_KEYBOARD;
         std::copy(std::begin(config.keys), std::end(config.keys), std::begin(mapping.keys));
         input_from_keyboard(&input, down.data(), &mapping);
-        input.menu_key = static_cast<std::int16_t>(pending >> 8);
         input.key = static_cast<std::int16_t>(pending);
         input.dos_seconds = seconds;
         return input;

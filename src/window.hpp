@@ -305,7 +305,6 @@ struct Window {
             else {
                 input.key = edit->kind == Edit::insert ? std::uint8_t(edit->value) :
                             edit->kind == Edit::erase ? 0x0e08 : 0x1c0d;
-                input.menu_key = input.key >> 8;
             }
         }
         if (!naming)
@@ -314,10 +313,8 @@ struct Window {
         if (fire_key) input.key = fire_key;
         const int16_t picture_input = naming ? 0 : game_picture_key(&session->state);
         const bool tap = picture_input && touch.tapped() && !input.key;
-        if (tap) {
+        if (tap)
             input.key = picture_input;
-            input.menu_key = input.key >> 8;
-        }
         if (!picture_input) touch.forget_tap();
         input.dos_seconds = persist ? demo_clock_seconds() : 0;
         {

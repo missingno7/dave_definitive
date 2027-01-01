@@ -61,7 +61,6 @@ int main(int argc, char** argv) {
             input.dir = i > 12 ? DIR_E : DIR_NONE;
             if (i == 10)
                 input.key = 0x3920;
-            input.menu_key = input.key >> 8;
             s->step(input);
             s->apply_picture();
             if (s->out.key_taken || s->out.keyboard_flush)

@@ -105,7 +105,6 @@ void keyboard_sample(const struct keyboard *keyboard, const struct settings *set
     memcpy(mapping.keys, settings->keys, sizeof mapping.keys);
     input_from_keyboard(input, keyboard->down, &mapping);
     input->key = (int16_t)keyboard->pending;
-    input->menu_key = (int16_t)(keyboard->pending >> 8);
     input->escape_down = keyboard->down[SCAN_ESC];
     for (int scan = 1; scan < 128; scan++)
         if (keyboard->down[scan]) { input->held_scan = (int16_t)scan; break; }

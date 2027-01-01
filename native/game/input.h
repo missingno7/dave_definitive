@@ -74,7 +74,7 @@ struct frame_input {
     int16_t  dir;          /* enum input_dir */
     int16_t  fire;         /* 0 / 1: the fire button (default binding Ctrl) */
     int16_t  jump;         /* 0 / 1: the jump/jetpack button (default binding Alt) */
-    int16_t  menu_key;     /* scan-only input for callers supplying no key word */
+    int16_t  menu_key;     /* Legacy scan-only input. New callers set key below. */
     uint32_t dos_seconds;  /* time(NULL) input for the demo choice */
     int16_t key;           /* complete BIOS word, including ASCII; 0 = empty */
     uint8_t sound_busy;    /* logical speaker: WaitSound completion */

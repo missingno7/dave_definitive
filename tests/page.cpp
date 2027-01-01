@@ -148,7 +148,6 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         frame_input input{};
         input.dir = dir;
         input.key = key;
-        input.menu_key = key >> 8;
         s.step(input);
         s.apply_picture();
         w.publish();
