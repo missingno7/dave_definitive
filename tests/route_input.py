@@ -59,3 +59,17 @@ def check_campaign(run, ticks, rows):
     if len(scores) != 1 or scores[0] != (run / "game" / "DSCORES.DAV").read_bytes():
         raise ValueError("Saved score table differs from DOS")
     print("All ten levels, level 5 warp and saved score table match")
+
+
+if __name__ == "__main__":
+    import json
+    import subprocess
+    import sys
+    import tempfile
+
+    exe, data, capture = sys.argv[1:]
+    run = Path(capture)
+    retraces = [json.loads(row) for row in (run / "retraces.jsonl").read_text().splitlines()]
+    with tempfile.TemporaryDirectory(dir=Path.cwd(), prefix="independence-") as work:
+        subprocess.run([exe, data, Path(work) / "pack"],
+                       input="\n".join(map(str, samples(run, retraces))), text=True, check=True)

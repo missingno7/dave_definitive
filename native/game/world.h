@@ -86,7 +86,7 @@ void update_score(struct game *g, struct frame_output *out);
 void draw_level_number(const struct game *g, struct frame_output *out);
 void draw_status_meter(const struct game *g, struct frame_output *out);
 void draw_status_bar(const struct game *g, struct frame_output *out);
-void draw_inventory(struct game *g, struct frame_output *out);
+void draw_inventory(const struct game *g, struct frame_output *out);
 
 /* ---- levels ---- */
 
@@ -105,7 +105,7 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
 void level_maps_init(struct game *g, const struct resources *r);
 
 /* movmem(g_tiles, g_level, 1000): put the pristine map back into the live one */
-void restore_level_map(struct game *g, const struct resources *r);
+void restore_level_map(struct game *g);
 void draw_actors(const struct game *g, struct frame_output *out);
 void redraw_screen(struct game *g, const struct world_io *io, struct frame_output *out);
 void wait_for_input(struct game *g, const struct world_io *io, struct frame_output *out);

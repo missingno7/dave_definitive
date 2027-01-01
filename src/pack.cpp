@@ -251,7 +251,10 @@ void dave_pack_views(def::PackCatalog& catalog, const fs::path& data) {
                     if (level < 0) {
                         frame_input input{};
                         input.dir = DIR_NONE;
-                        for (int tick = 0; tick < 70; ++tick) session.step(input);
+                        for (int tick = 0; tick < 70; ++tick) {
+                            session.advance(input);
+                            session.apply_picture();
+                        }
                     } else {
                         Assets originals(data);
                         auto& g = session.state;

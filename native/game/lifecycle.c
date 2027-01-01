@@ -342,7 +342,7 @@ void game_handle_menu(struct game *g, const struct resources *r, const struct wo
             s->key = (int16_t)upper_ascii(g->seq.cursor.key);
         } while (s->n == SCAN_F9 ? ((uint16_t)g->seq.cursor.key >> 8) != SCAN_F9 : s->key != 'Y' && s->key != 'N');
         if (s->n == SCAN_F3 && s->key == 'Y' && g->mode != MODE_TITLE) {
-            restore_level_map(g, r); g->mode = MODE_TITLE; out_sound(out, SOUND_STOP);
+            restore_level_map(g); g->mode = MODE_TITLE; out_sound(out, SOUND_STOP);
         } else if (s->n != SCAN_F3 && s->n != SCAN_F9 && s->key == 'Y') {
             g->seq.quit = 1; out->quit_requested = 1;
         } else {
@@ -352,7 +352,7 @@ void game_handle_menu(struct game *g, const struct resources *r, const struct wo
         break;
     default:
         if (g->mode == MODE_DEMO && s->key) {
-            restore_level_map(g, r); g->mode = MODE_PLAY; out_sound(out, SOUND_STOP);
+            restore_level_map(g); g->mode = MODE_PLAY; out_sound(out, SOUND_STOP);
             init_game_state(g, out); load_level(g, r, out); SEQ_CALL(53, redraw_screen(g, io, out));
             SEQ_CALL(4, wait_for_input(g, io, out));
         }

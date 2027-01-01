@@ -244,7 +244,7 @@ enum menu_request player_process_input(struct game *g, const struct resources *r
                 g->demo.pos++;              /* this call keeps the live input */
             } else if (b == '0') {          /* end of demo: on to the high scores */
                 g->mode++;                  /* position not advanced; live input kept */
-                restore_level_map(g, r);
+                restore_level_map(g);
             } else {
                 dir = (int16_t)(b & 0xF);
                 fire = (int16_t)((b >> 7) & 1);
@@ -912,7 +912,7 @@ enum death_result player_handle_death(struct game *g, const struct resources *r,
         if (g->inv.has_gun == 1)
             xor_sprite(out, 0xF0, 0xAA, SPRITE_STATUS, 1);
         g->game_over = 1;
-        restore_level_map(g, r);
+        restore_level_map(g);
         SEQ_DONE_VALUE(DEATH_GAME_OVER);
     }
 

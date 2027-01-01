@@ -64,7 +64,7 @@ void draw_status_bar(const struct game *g, struct frame_output *out)
         out_draw(out, DRAW_XOR_SPRITE, i * 16 + 0x100, 0, SPRITE_STATUS, STATUS_LIFE);
 }
 
-void draw_inventory(struct game *g, struct frame_output *out)
+void draw_inventory(const struct game *g, struct frame_output *out)
 {
     if (g->inv.has_jetpack) {
         draw_status_meter(g, out);
@@ -74,6 +74,4 @@ void draw_inventory(struct game *g, struct frame_output *out)
         out_draw(out, DRAW_XOR_SPRITE, 0xF0, 0xAA, SPRITE_STATUS, STATUS_GUN);
     if (g->inv.got_trophy)
         out_draw(out, DRAW_XOR_SPRITE, 0x48, 0xB8, SPRITE_STATUS, STATUS_TROPHY);
-    update_score(g, out);
-    draw_level_number(g, out);
 }

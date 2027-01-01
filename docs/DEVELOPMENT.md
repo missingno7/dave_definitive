@@ -21,7 +21,9 @@ Enable **Stereo** in F12 or pass `--stereo` to position effects at their logical
 
 ## Presentation
 
-The desktop default is the original indexed VGA picture at 4:3 with Fit scaling and the Nearest filter. Interpolation and HD art start off. This repository has no Android app. Both rendering paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. The scene draws the HUD independently of camera motion. With HD enabled and a pack for the active display mode, it also draws the title, menus, help, level transitions, warp, ending and scores. The client maintains the indexed picture for instant switching and regression tests. The 4:3 view and collision coordinates stay fixed.
+The desktop default is the original indexed VGA picture at 4:3 with Fit scaling and the Nearest filter. Interpolation and HD art start off. This repository has no Android app. Both rendering paths use the same palette for each display mode. VGA channels expand from 0–63 to 0–255 on import. Use F12 or `--interpolate` to draw the playfield as tiles and actors at the output resolution. Interpolation follows committed movement and may trail the current game position by one movement interval. Camera motion, player movement and monster steps have independent durations. The scene draws the HUD independently of camera motion. With HD enabled and a pack for the active display mode, it also draws the title, menus, help, level transitions, warp, ending and scores. The window applies each retrace's ordered visual commands to the indexed picture so it can switch output modes immediately. The 4:3 view and collision coordinates stay fixed.
+
+The session can step without applying visual commands. The headless player uses that path unless a frame dump was requested. The window updates touch hit targets and initials layout on input, display geometry and initials prompt changes. Painting uses the resulting layout.
 
 Install a pack next to the executable as `hd/pack.json` with its media folders, or use `--pack DIR` to select another pack and enable it. Repeat the flag to add layers. F12 switches layered art and sounds. HD art starts with linear sampling and stores its filter separately.
 
@@ -55,7 +57,9 @@ $env:SDL_RENDER_DRIVER='software'
 ./build/page_test.exe ../dave_recon/assets --manifest build/observed-art.tsv
 ```
 
-The SDL and logic-only runners replay held keys and same-time down/up pairs. The latter runs `dave_logic` with only rules and speaker data from `DAVE.EXE`. Both check 17 fields, wait positions and sound requests. The SDL runner also compares indexed images at tick boundaries, palettes when available, ordered top-level draws and selected arguments. It compares a separate 320 × 200 software scene readback against the classic output after every input sample.
+The SDL and logic-only runners replay held keys and same-time down/up pairs. The latter runs `dave_logic` with only rules and speaker data from `DAVE.EXE`. Both check 17 fields, wait positions and sound requests. The SDL runner also compares indexed images at tick boundaries, palettes when available, ordered top-level draws and selected arguments. It checks the normal 320 × 200 SDL picture readback against the indexed output after every input sample.
+
+With `DAVE_LEVEL1` and SDL, `presentation_independence` replays the level 1 recording through the window's raw SDL event path. It follows the route with a seeded score-entry sequence driven by raw pad and touch events. Each step compares the entire game state, settings, timing, input-consumption signals and ordered sound requests with their origins. Variants cover zero, one, three and seven pictures per step, an irregular cadence, fractional interpolation, host mute, a backed-up SDL dummy device, a picture without the HUD and a generated graphics and sound pack.
 
 | DOS capture | Tick heads | VGA frames | Ordered draws | Retraces | Sound requests | Final score |
 |---|---:|---:|---:|---:|---:|---:|

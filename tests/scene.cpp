@@ -26,6 +26,8 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 4200; i++) {
             s->step(input);
             reference->step(input);
+            s->apply_picture();
+            reference->apply_picture();
             scene.publish(*s);
             if (!i)
                 CHECK(!scene.ready());
@@ -57,6 +59,7 @@ int main(int argc, char** argv) {
                 input.key = 0x3920;
             input.menu_key = input.key >> 8;
             s->step(input);
+            s->apply_picture();
             if (s->out.key_taken || s->out.keyboard_flush)
                 input.key = 0;
             scene.publish(*s);

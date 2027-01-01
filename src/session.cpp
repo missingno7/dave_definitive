@@ -4,7 +4,6 @@
 #include <cstdlib>
 #include <definitive/settings_file.hpp>
 #include <definitive/player_files.hpp>
-#include <definitive/bytes.hpp>
 #include <definitive/spatial.hpp>
 #include <stdexcept>
 
@@ -43,22 +42,8 @@ Session::Session(const fs::path& dir, settings cfg, const fs::path& path, bool r
       speaker(render_pcm ? sound_create(&data.presentation.sounds, rate) : nullptr, sound_destroy),
       art_(import_art(data.presentation)) {
     if ((render_pcm && !speaker) ||
-        !present_init(&screen, &data.presentation, &data.constants, unsigned(cfg.video_mode - 1), &art_))
+        !present_init(&screen, data, unsigned(cfg.video_mode - 1), &art_))
         throw std::runtime_error("Native presentation initialization failed");
-    // tiles.asm indexes VgaRowOfs with a byte-sized Y. Beyond the 200
-    // normal rows, the original uses the next 56 words as offsets too.
-    // Decode the bounded lookup once from the same revision as the art.
-    const def::ByteView exe{data.unpacked_exe, data.unpacked_exe_size};
-    const auto word = [&](std::size_t offset) {
-        const auto bytes = def::checked_span(exe, offset, 2);
-        return uint16_t(bytes[0] | (unsigned(bytes[1]) << 8));
-    };
-    const auto rows = 16u * word(8) + 0x7e5a + 2 * PRESENT_HEIGHT * sizeof(uint16_t);
-    for (unsigned y = 0; y < screen.vga_save_rows.size(); ++y) {
-        screen.vga_save_rows[y] = word(rows + 2 * y);
-        if (y < PRESENT_HEIGHT && screen.vga_save_rows[y] != y * PRESENT_WIDTH)
-            throw std::runtime_error("Unrecognized VGA background row table");
-    }
     // All indexed art now lives in the catalog. Keep the borrowed speaker bank alive.
     const auto bank = data.presentation.sounds;
     data.presentation.sounds = {};
@@ -67,18 +52,16 @@ Session::Session(const fs::path& dir, settings cfg, const fs::path& path, bool r
     std::free(data.unpacked_exe);
     data.unpacked_exe = nullptr;
     data.unpacked_exe_size = 0;
-    consume();
+    apply_picture();
+    sound_set_enabled(speaker.get(), config.sound_enabled);
+    sound_apply(speaker.get(), &out);
 }
 
-void Session::consume() {
+void Session::apply_picture() {
     unsigned failed = 0;
     if (!present_frame(&screen, &out, &failed))
         throw std::runtime_error("Invalid draw " + std::to_string(failed) + " at retrace " +
                                  std::to_string(steps));
-    if (speaker) {
-        sound_set_enabled(speaker.get(), config.sound_enabled);
-        sound_apply(speaker.get(), &out);
-    }
 }
 
 void Session::pack_sounds(std::span<const def::PackLayer> layers) {
@@ -93,7 +76,8 @@ void Session::pack_sounds(std::span<const def::PackLayer> layers) {
 std::span<const int16_t> Session::step(frame_input input, bool audible, bool use_pack) {
     const auto period_units = 1000 * (retrace_units / retrace_millihertz()); // F2 can change the video mode.
     advance(input);
-    consume();
+    sound_set_enabled(speaker.get(), config.sound_enabled);
+    sound_apply(speaker.get(), &out);
     produced = 0;
     if (!(out.retraces + out.idle_retraces) || !speaker)
         return {};
@@ -141,5 +125,5 @@ void Session::finish(const Options& opt) const {
                 .status != def::TextWriteStatus::Written)
         throw std::runtime_error("Cannot write frame");
     std::printf("Retraces %llu, mode %u, level %d, position %d,%d\n", static_cast<unsigned long long>(steps),
-                screen.mode + 1, state.level.index + 1, state.dave.x, state.dave.y);
+                unsigned(config.video_mode), state.level.index + 1, state.dave.x, state.dave.y);
 }

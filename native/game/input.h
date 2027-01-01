@@ -78,7 +78,7 @@ struct frame_input {
     int16_t  menu_key;     /* scan code of the waiting BIOS key, 0 = none */
     uint32_t dos_seconds;  /* DOS time of day, seconds (D7) */
     int16_t key;           /* complete BIOS word, including ASCII; 0 = empty */
-    uint8_t sound_busy;    /* presentation scheduler: WaitSound completion */
+    uint8_t sound_busy;    /* logical speaker: WaitSound completion */
     int16_t held_scan;    /* config_keyboard only: first held scan, 0 = none (includes modifiers) */
     struct joystick_sample joystick[2]; /* calibration reads the selected stick directly */
     uint8_t escape_down;   /* calibration abort, independent of the BIOS buffer */

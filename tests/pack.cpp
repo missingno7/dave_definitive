@@ -107,6 +107,9 @@ int main(int argc, char** argv) try {
         const auto pcm = base.session->step(input);
         const auto exact_pcm = exact.session->step(input, true, true);
         const auto custom_pcm = custom.session->step(input, true, true);
+        base.session->apply_picture();
+        exact.session->apply_picture();
+        custom.session->apply_picture();
         compare(*base.session, *exact.session, pcm, exact_pcm, true);
         compare(*base.session, *custom.session, pcm, custom_pcm, false);
         different_sound |= !std::ranges::equal(pcm, custom_pcm);

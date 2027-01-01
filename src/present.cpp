@@ -1,4 +1,5 @@
 #include "present.h"
+#include <definitive/bytes.hpp>
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -167,14 +168,14 @@ static int set_dave(struct present* p, int set, int frame) {
     return 1;
 }
 
-int present_init(present* p, const data_presentation* data, const data_constants* constants, unsigned mode,
-                 const IndexedCatalog* catalog) {
-    if (!p || !data || !constants || !catalog || mode >= DATA_MODE_COUNT)
+int present_init(present* p, const data_bundle& bundle, unsigned mode, const IndexedCatalog* catalog) {
+    if (!p || !catalog || mode >= DATA_MODE_COUNT)
         return 0;
+    const auto* data = &bundle.presentation;
     try {
         *p = {};
         p->catalog = catalog;
-        p->constants = constants;
+        p->constants = &bundle.constants;
         p->mode = mode;
         for (unsigned m = 0; m < DATA_MODE_COUNT; ++m) {
             // Only VGA carries raw 6-bit components. Match the reference PNG conversion.
@@ -214,11 +215,19 @@ int present_init(present* p, const data_presentation* data, const data_constants
                                           art->pixels.data(), art->pixels.size()});
             }
         }
-        return set_dave(p, -1, 0);
     } catch (...) {
         *p = {};
         return 0;
     }
+    // VGA save-under indexes the words following VgaRowOfs when Dave's byte Y wraps.
+    const def::ByteView exe{bundle.unpacked_exe, bundle.unpacked_exe_size};
+    const auto rows = 16u * def::le16(exe, 8) + 0x7e5a + 2 * PRESENT_HEIGHT * sizeof(uint16_t);
+    for (unsigned y = 0; y < p->vga_save_rows.size(); ++y) {
+        p->vga_save_rows[y] = def::le16(exe, rows + 2 * y);
+        if (y < PRESENT_HEIGHT && p->vga_save_rows[y] != y * PRESENT_WIDTH)
+            throw std::runtime_error("Unrecognized VGA background row table");
+    }
+    return set_dave(p, -1, 0);
 }
 
 // The VGA/EGA/CGA row address can spill horizontally into adjacent rows.
@@ -254,10 +263,9 @@ static int tile(present* p, int col, int row, int id) {
         return 0;
     col = uint8_t(col);
     row = uint8_t(row);
-    int h = (row == 9 || (p->mode == DATA_MODE_VGA && row >= 9)) ? 6 : 16;
-    if (row >= 10)
+    if (row >= LEVEL_ROWS)
         return 0;
-    spill(p, col * 16, (row + 1) * 16, *art, h);
+    spill(p, col * 16, (row + 1) * 16, *art, row == LEVEL_ROWS - 1 ? 6 : 16);
     return 1;
 }
 

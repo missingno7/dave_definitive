@@ -125,7 +125,7 @@ void check_warp_transition(struct game *g, const struct resources *r, const stru
         out_draw(out, DRAW_XOR_SPRITE, 0x48, 0xB8, SPRITE_STATUS, STATUS_TROPHY);
 
     /* leave the level (pristine map back) and load the target */
-    restore_level_map(g, r);
+    restore_level_map(g);
     if (level_valid(s->n))
         g->level.warp_used[s->n] = 1;
     g->level.warp_return = s->n;
@@ -212,7 +212,7 @@ void level_complete(struct game *g, const struct resources *r, const struct worl
     if (g->level.done != 1)
         SEQ_DONE();
     out_draw(out, DRAW_XOR_SPRITE, 0x48, 0xB8, SPRITE_STATUS, STATUS_TROPHY);
-    restore_level_map(g, r);
+    restore_level_map(g);
     SEQ_WAIT(1);
 
     /* the between-levels corridor */

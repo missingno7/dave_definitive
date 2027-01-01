@@ -9,7 +9,7 @@ reference project's evidence and documentation.
   identify replaced projectiles and explosions to the presentation adapter.
 - `data/` decodes caller-owned buffers. The logic-only build links the unpacker,
   data layout and sound bank. Only the full client links graphics and pictures.
-- `present/sound.*` supplies the logical speaker clock and optional PCM.
+- `present/sound.*` supplies the logical speaker clock and a separate player for optional PCM. The simulation asks only the logical clock whether a sound is busy.
 - `platform/` retains the native keyboard semantics. The SDL host reads and writes the legacy controls format through the engine in `src/config.cpp`.
 
 The client-side C++ presentation adapter in `../src/present.cpp` is based on

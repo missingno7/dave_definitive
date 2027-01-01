@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
         input.dir = DIR_NONE;
         for (int i = 1; i <= 20000; ++i) {
             s->step(input);
+            s->apply_picture();
             const auto* expect = reference_frame(&s->out);
             if (!expect)
                 return 4;

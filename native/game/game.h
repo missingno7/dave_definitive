@@ -1,7 +1,7 @@
 /* Pure native program. game_step advances to exactly one retrace boundary,
  * preserving all nested continuations in game.seq. Input is sampled only at
  * the original poll sites. out->key_taken acknowledges BIOS-buffer reads;
- * sound_busy is supplied by the presentation scheduler for WaitSound.
+ * The logical speaker supplies sound_busy for WaitSound.
  * game_tick is the synchronous pipeline-only compatibility driver used by
  * subsystem/tick verification; game_program_tick includes main's outer loop. */
 #ifndef DAVE_GAME_H

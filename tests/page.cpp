@@ -150,6 +150,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
         input.key = key;
         input.menu_key = key >> 8;
         s.step(input);
+        s.apply_picture();
         w.publish();
 #ifdef DAVE_PAGE_REFERENCE
         if (reference) {
@@ -426,6 +427,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             in.dir = tick % 85 < 22 ? DIR_NE : DIR_E;
             in.fire = (tick / 12) & 1;
             s.step(in);
+            s.apply_picture();
             w.publish();
             moved |= g.dave.x != start;
             check("level play");
@@ -459,6 +461,7 @@ void tablet_pictures(const fs::path& data, const fs::path& output) {
         input.dir = DIR_NONE;
         input.key = 0x3920;
         session.step(input);
+        session.apply_picture();
         w.publish();
     }
     CHECK(session.state.mode == MODE_PLAY);

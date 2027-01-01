@@ -108,8 +108,11 @@ int main(int argc, char** argv) {
         in.dir = DIR_NONE;
         if (opt.frames == UINT64_MAX)
             opt.frames = 120;
-        while (!game->out.quit_requested && game->steps < opt.frames)
+        while (!game->out.quit_requested && game->steps < opt.frames) {
             game->step(in);
+            if (!opt.dump.empty())
+                game->apply_picture();
+        }
         game->finish(opt);
         return 0;
     } catch (const std::exception& e) {

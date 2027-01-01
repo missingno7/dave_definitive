@@ -46,7 +46,6 @@ private:
     size_t produced{};
     static constexpr auto retrace_units = std::lcm(59920u, 70086u);
     def::Clock audio_clock_{rate, 1, retrace_units};
-    void consume();
 
 public:
     present screen{};
@@ -56,6 +55,7 @@ public:
     void pack_sounds(std::span<const def::PackLayer> layers);
     bool has_pack_audio() const { return has_replacement_sounds; }
     std::span<const int16_t> step(frame_input input, bool audible = true, bool use_pack = false);
+    void apply_picture();
     std::span<const def::Stereo> stereo(bool spatial);
     void colors(std::span<def::Color> destination) const;
     void finish(const Options&) const;

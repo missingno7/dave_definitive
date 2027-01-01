@@ -147,6 +147,15 @@ if(BUILD_TESTING)
         if(DAVE_SDL)
             add_executable(trace tests/trace.cpp tests/catalog_replay.cpp)
             target_link_libraries(trace PRIVATE frontend def::catalog_audit)
+            if(DAVE_LEVEL1)
+                add_executable(independence tests/independence.cpp)
+                target_link_libraries(independence PRIVATE frontend)
+                add_test(NAME presentation_independence COMMAND "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/route_input.py" $<TARGET_FILE:independence>
+                    "${DAVE_DATA}" "${DAVE_LEVEL1}")
+                set_tests_properties(presentation_independence PROPERTIES TIMEOUT 55 ENVIRONMENT
+                    "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
+            endif()
         endif()
         function(dave_route name path end_index score)
             if(NOT path)

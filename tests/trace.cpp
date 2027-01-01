@@ -149,6 +149,7 @@ int main(int argc, char** argv) try {
             session->observer = observe;
             session->observer_context = &trace;
             session->step(input, true, probe != nullptr);
+            session->apply_picture();
             session->observer = nullptr;
             session->observer_context = nullptr;
             keyboard.consume(session->out);

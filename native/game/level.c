@@ -90,12 +90,10 @@ void level_maps_init(struct game *g, const struct resources *r)
         memcpy(g->level_maps[lv], r->levels[lv].map, LEVEL_ROWS * LEVEL_COLS);
     memset(g->stray_map, 0, sizeof g->stray_map);
     memset(g->level.backup, 0, sizeof g->level.backup);
-    g->level.pristine_loaded = 0;
 }
 
-void restore_level_map(struct game *g, const struct resources *r)
+void restore_level_map(struct game *g)
 {
-    (void)r;
     /* movmem(g_tiles, g_level, 1000): the backup (all zero before the first
      * load_level) goes back into the live record */
     memcpy(level_live_map(g), g->level.backup, LEVEL_ROWS * LEVEL_COLS);
@@ -188,7 +186,6 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
 
     /* movmem(g_level, g_tiles, 1000): back up the live record */
     memcpy(g->level.backup, live, LEVEL_ROWS * LEVEL_COLS);
-    g->level.pristine_loaded = 1;
     g->level.scroll_x = 0;
     if (g->inv.has_gun == 1)
         out_draw(out, DRAW_XOR_SPRITE, 0xF0, 0xAA, SPRITE_STATUS, 1);
@@ -241,7 +238,10 @@ void redraw_screen(struct game *g, const struct world_io *io, struct frame_outpu
     if (g->mode < MODE_TITLE) {
         out_draw(out, DRAW_VIEW_BORDERS, 0, 0, 0, 0);
         draw_status_bar(g, out);
-        draw_inventory(g, out);          /* update_score inside can award a pending extra life */
+        draw_inventory(g, out);
+        /* DOS checks for the extra life after stamping the old life count. */
+        update_score(g, out);
+        draw_level_number(g, out);
         out_level_view(out, g);
         dave_set_pose(g, POSE_FRONT, 0, out);
         for (int i = 0; i < MONSTER_COUNT; i++)
@@ -289,8 +289,7 @@ void show_high_scores(struct game *g, const struct world_io *io, int with_sound,
         out_hiscore_row(out, g, s->i);
         if (with_sound) {
             out_sound(out, SOUND_WAIT);
-            /* Let presentation consume the just-issued PlaySound before
-             * consulting its completion input on the following retrace. */
+            /* PlaySound reaches the logical clock at the boundary, before the next busy check. */
             if (g->seq.stepping && io && io->sound_busy) { SEQ_IDLE(3); }
             while (io && io->sound_busy && io->sound_busy(io->ctx, sequence_time(out))) { SEQ_IDLE(2); }
         }

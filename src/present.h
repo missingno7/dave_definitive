@@ -1,5 +1,4 @@
 #pragma once
-#include "simulation.hpp"
 #include "page.hpp"
 #include <array>
 #include <cstddef>
@@ -8,6 +7,12 @@
 #include <definitive/palette.hpp>
 #include <definitive/scene.hpp>
 #include <vector>
+extern "C" {
+#define _Static_assert static_assert
+#include "data.h"
+#include "output.h"
+#undef _Static_assert
+}
 #define PRESENT_WIDTH 320
 #define PRESENT_HEIGHT 200
 #define PRESENT_PIXELS (PRESENT_WIDTH * PRESENT_HEIGHT)
@@ -43,8 +48,7 @@ struct present {
     int player_x = 0, player_y = 0, player_image = 0, player_mask = 0;
 };
 def::IndexedCatalog import_art(const data_presentation& data);
-int present_init(present*, const data_presentation*, const data_constants*, unsigned,
-                 const def::IndexedCatalog*);
+int present_init(present*, const data_bundle&, unsigned, const def::IndexedCatalog*);
 constexpr int present_shift_mask(unsigned mode) {
     return mode == DATA_MODE_CGA ? 2 : mode == DATA_MODE_EGA ? 6 : 0;
 }
