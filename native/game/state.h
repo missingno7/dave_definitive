@@ -79,13 +79,12 @@ struct monster {             /* g_monsters (struct of arrays in the original) */
 #define MONSTER_FRAME_UNKNOWN (-1)
 
 struct shot {                /* g_shots */
-    int16_t active, x, y, dir, frame, kind;
+    int16_t active, x, y, dir, frame;
     int16_t owner;           /* .id: monster i+1, or 5 = Dave */
 };
 
-struct explosion {           /* g_actors (first 14 bytes; the 300-byte tail is never used) */
+struct explosion {
     int16_t active, x, y, frame, life, anim;
-    int16_t type;            /* written, never read */
 };
 
 struct level_state {

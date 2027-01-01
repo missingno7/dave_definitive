@@ -40,6 +40,8 @@
 #include "resources.h"
 #include "state.h"
 
+#define MONSTER_MOVE_TICKS 5
+
 /* move_monsters(): one step of every monster. */
 void monsters_step(struct game *g, const struct resources *r, struct frame_output *out);
 

@@ -297,11 +297,11 @@ void player_process_input(struct game *g, const struct resources *r,
 
     if (g->buttons.fire_repeat == 0 && (d->state & DAVE_ALIVE)) {
         g->buttons.fire_repeat = 30;
-        if (g->inv.has_gun > 0 && !shot_owner_exists(g, SHOT_OWNER_DAVE) && d->y > 8 && d->y < 0xAA) {
+        if (g->inv.has_gun > 0 && !shot_for_owner(g, SHOT_OWNER_DAVE) && d->y > 8 && d->y < 0xAA) {
             if (d->facing == DIR_LEFT)
-                shot_spawn(g, r, (int16_t)(d->x - 10), (int16_t)(d->y + 7), SHOT_LEFT, SHOT_KIND_DAVE, SHOT_OWNER_DAVE, out);
+                shot_spawn(g, r, (int16_t)(d->x - 10), (int16_t)(d->y + 7), SHOT_LEFT, SHOT_OWNER_DAVE, out);
             else
-                shot_spawn(g, r, (int16_t)(d->x + 20), (int16_t)(d->y + 7), SHOT_RIGHT, SHOT_KIND_DAVE, SHOT_OWNER_DAVE, out);
+                shot_spawn(g, r, (int16_t)(d->x + 20), (int16_t)(d->y + 7), SHOT_RIGHT, SHOT_OWNER_DAVE, out);
         }
     }
 
@@ -857,7 +857,7 @@ void player_move(struct game *g, const struct resources *r, struct frame_output 
             /* A tile death skips the movement retrace. */
             d->state = 0;
             erase_dave(out);
-            spawn_explosion(g, d->x, (int16_t)(d->y + 3), EXPLOSION_DAVE, out);
+            spawn_dave_explosion(g, out);
         }
         break;
     }

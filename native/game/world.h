@@ -20,7 +20,8 @@
 #include "level_probe.h"
 #include "output.h"
 #include "resources.h"
-#include "shots.h"           /* shot_spawn = spawn_object, shot_owner_exists = object_exists (N1) */
+#include "shots.h"
+#include "explosions.h"
 #include "state.h"
 
 static inline void take_key(struct frame_input *input, struct frame_output *out)
@@ -36,20 +37,6 @@ static inline void flush_keys(struct frame_input *input, struct frame_output *ou
     input->fire = input->jump = input->held_scan = 0;
     out->keyboard_flush = 1;
 }
-
-/* ---- objects ---- */
-
-static inline int16_t find_object(const struct game *g, int16_t owner)
-{
-    for (int i = 0; i < SHOT_COUNT; i++)
-        if (g->shots[i].active == 1 && g->shots[i].owner == owner)
-            return (int16_t)i;
-    return -1;
-}
-
-#define EXPLOSION_DAVE 5     /* spawn_explosion type that arms the death timer */
-
-void spawn_explosion(struct game *g, int16_t x, int16_t y, int16_t type, struct frame_output *out);
 
 /* ---- score and status bar ---- */
 

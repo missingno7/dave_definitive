@@ -120,6 +120,31 @@ static void test_animation_capacity_and_reload(void) {
     CHECK(output.n_draws == 0);
 }
 
+static void test_actor_slot_limits(void) {
+    reset_game();
+    for (int i = 0; i < EXPLOSION_COUNT; ++i)
+        spawn_explosion(&game, 40, 100, &output);
+    const unsigned draws = output.n_draws;
+    spawn_dave_explosion(&game, &output);
+    CHECK(output.n_draws == draws && game.dave.death_timer == 0);
+    game.explosions[0].life = 1;
+    explosions_step(&game, &resources, &output);
+    CHECK(!game.explosions[0].active);
+    output.spawned_explosions = 0;
+    spawn_dave_explosion(&game, &output);
+    CHECK(output.spawned_explosions == 1 && game.dave.death_timer == 300);
+    CHECK(game.explosions[0].life == EXPLOSION_LIFE);
+
+    shot_spawn(&game, &resources, 320, 80, SHOT_RIGHT, SHOT_OWNER_DAVE, &output);
+    shot_spawn(&game, &resources, 320, 80, SHOT_RIGHT, 1, &output);
+    CHECK(shot_for_owner(&game, SHOT_OWNER_DAVE) == &game.shots[0]);
+    game.shot_anim_count = 1;
+    shots_step(&game, &resources, &output);
+    CHECK(!shot_for_owner(&game, SHOT_OWNER_DAVE) && game.shots[0].frame == 1);
+    CHECK(game.shots[1].active && game.shots[1].x == 322 && game.shots[1].frame == 0);
+    CHECK(game.shot_anim_count == SHOT_ANIM_TICKS - 1);
+}
+
 static void test_long_scroll_script(void) {
     reset_game();
     game.dave.x = 0x11a;
@@ -224,6 +249,7 @@ int main(void) {
     test_ladder_input();
     test_flat_tile_probes();
     test_animation_capacity_and_reload();
+    test_actor_slot_limits();
     test_long_scroll_script();
     test_scroll_limits();
     test_zero_retrace_quit();

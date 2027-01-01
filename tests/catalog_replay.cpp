@@ -55,7 +55,7 @@ void observe_dave_catalog(def::CatalogAudit& audit, const Session& s, const Game
             obj.animation = def::AnimationPhase{look_id, (m.shown_frame + .5) / 4.};
         } else if (slot < GameScene::bursts) {
             const auto& b = g.shots[slot - GameScene::shots];
-            instances.push_back({obj.id, b.kind == SHOT_KIND_DAVE ? shots_object : enemy_shots,
+            instances.push_back({obj.id, b.owner == SHOT_OWNER_DAVE ? shots_object : enemy_shots,
                                  obj.asset, {}, {}, b.dir == SHOT_LEFT ? "left" : "right"});
         } else if (slot < 100) {
             const auto& e = g.explosions[slot - GameScene::bursts];

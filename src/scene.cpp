@@ -1,12 +1,13 @@
 #include "scene.hpp"
 #include <stdexcept>
+extern "C" {
+#include "monsters.h"
+}
 
 namespace {
 uint64_t key(unsigned mode, int id, int mask = -1) {
     return (uint64_t(mask + 1) << 32) | (uint64_t(mode) << 16) | uint16_t(id);
 }
-constexpr double explosion_life = 110.;
-constexpr double explosion_cycle_ticks = 4. * 13.;
 } // namespace
 
 uint64_t GameScene::explosion_clip(unsigned mode) {
@@ -99,17 +100,15 @@ void GameScene::publish(const Session& s) {
     for (int i = 0; i < MONSTER_COUNT; i++) {
         const auto& m = g.monsters[i];
         if (m.active == 1 && m.shown_frame >= 0)
-            add(2 + i, present_sprite_id(&p, SPRITE_MONSTER, (level_ - 2) * 4 + m.shown_frame), m.x + offset,
+            add(MONSTER_VISUAL_SLOT + i, present_sprite_id(&p, SPRITE_MONSTER, monster_sprite_index(level_, m.shown_frame)), m.x + offset,
                 m.y);
     }
     for (int i = 0; i < SHOT_COUNT; i++) {
         const auto& b = g.shots[i];
         if (b.active != 1)
             continue;
-        const bool player = b.kind == SHOT_KIND_DAVE;
-        const int set = player ? (b.dir == SHOT_LEFT ? SPRITE_SHOT_B0 : SPRITE_SHOT_B1)
-                               : (b.dir == SHOT_LEFT ? SPRITE_SHOT_LEFT : SPRITE_SHOT_RIGHT);
-        add(shots + i, present_sprite_id(&p, set, player ? 0 : b.frame), b.x + offset, b.y, -1,
+        const auto picture = shot_sprite(&b);
+        add(shots + i, present_sprite_id(&p, picture.set, picture.frame), b.x + offset, b.y, -1,
             s.out.spawned_shots & (1u << i));
     }
     for (int i = 0; i < EXPLOSION_COUNT; i++) {
@@ -117,7 +116,8 @@ void GameScene::publish(const Session& s) {
         if (e.active == 1)
             add(bursts + i, present_sprite_id(&p, SPRITE_EXPLOSION, e.frame), e.x + offset, e.y, -1,
                 s.out.spawned_explosions & (1u << i),
-                def::AnimationPhase{explosion_clip(p.mode), (explosion_life - e.life) / explosion_cycle_ticks,
+                def::AnimationPhase{explosion_clip(p.mode),
+                                    double(EXPLOSION_LIFE - e.life) / (EXPLOSION_FRAMES * EXPLOSION_FRAME_TICKS),
                                     0, 0, def::Playback::Hold});
     }
     time_ = s.steps;
@@ -125,7 +125,7 @@ void GameScene::publish(const Session& s) {
         if (obj.id.slot == 1)
             return double(player_move_interval(&g.dave));
         if (obj.id.slot < shots)
-            return 5.;
+            return double(MONSTER_MOVE_TICKS);
         return obj.id.slot < bursts ? 1. : 0.;
     });
 }

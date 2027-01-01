@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
         shot.active = 1;
         shot.x = 40;
         shot.y = 64;
-        shot.kind = SHOT_KIND_DAVE;
+        shot.owner = SHOT_OWNER_DAVE;
         scene.publish(*s);
         auto first = scene.sample(0, true).objects.back();
         CHECK(first.id.slot == 2 + MONSTER_COUNT);

@@ -67,7 +67,7 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
     g->level.done = 0;
     rng_srand(g, LEVEL_SEED);
     player_reset_position(g, r, out);
-    g->shot_anim_count = 3;
+    g->shot_anim_count = SHOT_ANIM_TICKS;
     for (int i = 0; i < EXPLOSION_COUNT; i++)
         g->explosions[i].active = 0;
     for (int i = 0; i < SHOT_COUNT; i++)
@@ -108,7 +108,7 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
         m->reload = start->reload;
         m->anim_count = 2;
         m->anim_frame = rng_scaled(g, 3);
-        m->move_count = 5;
+        m->move_count = MONSTER_MOVE_TICKS;
         m->fire_count = m->reload;
         m->shown_frame = 0;            /* g_monsters.sprite = frame 0 of this level (D3) */
     }
@@ -137,7 +137,7 @@ void draw_actors(const struct game *g, struct frame_output *out)
                      monster_sprite_index(g->level.index, g->monsters[i].shown_frame));
     for (int i = 0; i < SHOT_COUNT; i++)
         if (g->shots[i].active == 1)
-            shot_draw(g, i, out);
+            shot_draw(&g->shots[i], out);
     for (int i = 0; i < EXPLOSION_COUNT; i++)
         if (g->explosions[i].active == 1)
             out_draw(out, DRAW_XOR_SPRITE, g->explosions[i].x, g->explosions[i].y, SPRITE_EXPLOSION,
