@@ -7,7 +7,9 @@ struct Values {
     settings native{};
     def::Filter filter = def::Filter::Nearest, pack_filter = def::Filter::Linear;
     def::FrameScale frame_scale = def::FrameScale::fit;
-    bool fullscreen{}, interpolate{}, hd{}, spatial{}, muted{}, touch{true}, pack_sounds{};
+    def::sdl::TouchControls touch = def::sdl::TouchControls::automatic;
+    int volume = 100;
+    bool fullscreen{}, interpolate{}, hd{}, spatial{}, muted{}, pack_sounds{};
 };
 
 inline Values defaults() {
@@ -34,21 +36,24 @@ inline constexpr std::array fields{
     standard_field<Standard::scale, &Values::frame_scale, Values>(),
     standard_field<Standard::interpolation, &Values::interpolate, Values>(),
     standard_field<Standard::pack_artwork, &Values::hd, Values>(),
+    standard_field<Standard::volume, &Values::volume, Values>(),
     standard_field<Standard::mute, &Values::muted, Values>(),
     standard_field<Standard::directional_sound, &Values::spatial, Values>(),
     standard_field<Standard::pack_sounds, &Values::pack_sounds, Values>(),
     standard_field<Standard::touch_controls, &Values::touch, Values>(),
-    MenuField{Standard::custom, {"video_mode", "Video mode", def::SettingNumber::choices_of(video_modes),
+    MenuField{Standard::hidden, {"video_mode", "Video mode", def::SettingNumber::choices_of(video_modes),
         [](const Values& v) { return int(v.native.video_mode) - 1; },
         [](Values& v, int mode) { v.native.video_mode = int16_t(mode + 1); }}},
     MenuField{Standard::custom, {"speaker", "PC speaker", {def::SettingNumber::toggle},
         [](const Values& v) { return int(v.native.sound_enabled); },
-        [](Values& v, int on) { v.native.sound_enabled = int16_t(on); }, "Original speaker setting"}},
+        [](Values& v, int on) { v.native.sound_enabled = int16_t(on); }, "Original speaker setting"},
+        def::sdl::SettingsPage::sound},
 };
 
 inline constexpr std::array touch_controls{
     def::sdl::TouchControl{"move", "Move", true, .25f, def::TouchShape::round, true},
-    def::sdl::TouchControl{"jump", "Jump", false, .21f},
+    // Keep the action buttons in the gutter on a 16:10 tablet.
+    def::sdl::TouchControl{"jump", "Jump"},
     def::sdl::TouchControl{"jetpack", "Jetpack"},
     def::sdl::TouchControl{"fire", "Fire"},
 };
@@ -74,11 +79,10 @@ inline constexpr std::array actions{
 };
 
 // The native panel and the system Keys sheet edit the same ten BIOS scans.
-class Bindings : public def::sdl::Actions<std::size_t, actions.size()> {
+using PadBindings = def::sdl::Actions<std::size_t, actions.size(), 1>;
+class Bindings : public PadBindings {
     settings* native_{};
-    using PadBindings = def::sdl::Actions<std::size_t, actions.size()>;
 public:
-    static constexpr auto count = actions.size();
     Bindings() : PadBindings(actions) {}
     using PadBindings::bind;
     void use_values(Values& v) { native_ = &v.native; }
@@ -87,17 +91,11 @@ public:
         row.key = i < BIND_COUNT ? keyboard_scancode(native_->keys[i]) : no_key;
         return row;
     }
-    std::string label(std::size_t i, bool pad, unsigned slot) const {
-        return !pad && slot ? "Unavailable" : def::sdl::binding_label(binding(i), pad, slot);
-    }
-    bool bind(std::size_t i, std::size_t slot, SDL_Scancode code) {
-        const auto scan = keyboard_scan(code);
-        if (i >= BIND_COUNT || slot || !scan || code == SDL_SCANCODE_F10) return false;
-        native_->keys[i] = scan;
+    bool bind(std::size_t i, std::size_t, SDL_Scancode code) {
+        native_->keys[i] = keyboard_scan(code);
         return true;
     }
-    bool unbind_key(std::size_t i, std::size_t slot) {
-        if (i >= BIND_COUNT || slot != 0) return false;
+    bool unbind_key(std::size_t i, std::size_t) {
         native_->keys[i] = 0;
         return true;
     }
@@ -111,12 +109,7 @@ public:
         std::ranges::copy(rows, pad.begin());
         std::array<uint8_t, BIND_COUNT> keys{};
         for (std::size_t i = 0; i < count; ++i) {
-            if (i < keys.size()) {
-                const auto code = pad[i].key;
-                keys[i] = keyboard_scan(code);
-                if (pad[i].alternate != no_key || (code != no_key && (!keys[i] || code == SDL_SCANCODE_F10)))
-                    return false;
-            }
+            if (i < keys.size()) keys[i] = keyboard_scan(pad[i].key);
             pad[i].key = pad[i].alternate = no_key;
         }
         if (!PadBindings::load_bindings(pad)) return false;

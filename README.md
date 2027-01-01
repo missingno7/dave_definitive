@@ -15,7 +15,7 @@ The packed and the unpacked `DAVE.EXE` both work.
 | Ctrl / Alt | Fire / toggle the jetpack, once collected |
 | F1 / F2 | Help / original game configuration |
 | F9 / Esc | Pause / quit prompt |
-| F10 / F12 | System menu |
+| F10 / F12 | System menu / Picture settings |
 | F11 / Alt+Enter | Fullscreen |
 
 Use **F10** and select Picture to switch artwork and interpolation independently. See [controls and settings](docs/DEVELOPMENT.md#controls-and-settings) for gamepad and touch input.

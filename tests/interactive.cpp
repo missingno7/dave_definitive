@@ -373,7 +373,7 @@ int main(int argc, char** argv) {
     CHECK(marker_visible());
     CHECK(w.active_filter() == def::Filter::Linear);
     tap(SDL_SCANCODE_F12);
-    menu_test::activate(w, "settings");
+    CHECK(w.system.sheet() == client::Window::SystemMenu::Sheet::settings);
     menu_test::activate(w, "pack_filter");
     CHECK(w.active_filter() == def::Filter::Nearest);
     menu_test::activate(w, "pack_filter");
@@ -487,7 +487,9 @@ int main(int argc, char** argv) {
     game.seq.program.pc = 2;
     game.score = 98765;
     for (int i = 0; i < 1200 && !w.entering_initials(); ++i) w.advance();
-    CHECK(w.entering_initials() && w.initials.visible());
+    CHECK(w.entering_initials() && !w.initials.visible());
+    menu_test::tap(w, {w.ui.output().w / 2, w.ui.output().h / 3, 1, 1});
+    CHECK(w.initials.visible());
     const auto initials_step = w.session->steps;
     menu_test::tap(w, w.system.control_bounds(def::sdl::menu_control));
     CHECK(w.system.paused());

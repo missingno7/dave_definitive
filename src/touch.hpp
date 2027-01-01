@@ -1,5 +1,6 @@
 #pragma once
 #include <definitive/sdl_pointer.hpp>
+#include <definitive/touch_layout.hpp>
 #include <definitive/touch_pad.hpp>
 #include <definitive/touch_placement.hpp>
 
@@ -49,6 +50,7 @@ public:
     }
 
     bool tapped() const { return tapped_; }
+    bool held(std::size_t control) const { return pad_.held(control); }
     void forget_tap() { tapped_ = false; }
     void clear() { pad_.reset(); }
     def::touch::StickView stick_view() const { return pad_.stick_view(); }

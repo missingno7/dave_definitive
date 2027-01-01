@@ -62,26 +62,25 @@ struct Window {
     double elapsed{};
     double presentation_seconds{};
     def::Box picture_bounds{};
-    bool quit{}, dirty{true}, skip_delta{}, touch_seen{};
+    bool quit{}, dirty{true}, skip_delta{};
 
     explicit Window(const Options& options, std::optional<fs::path> installed = def::sdl::installed_pack(),
                     const fs::path& settings_file = {})
         : opt(options), persist(opt.frames == UINT64_MAX),
           prefs(persist ? def::sdl::preferences("Definitive", "Dave") : fs::path{}),
           configuration(!settings_file.empty() ? settings_file : prefs.empty() ? fs::path{} : prefs / "settings.json",
-                        defaults(), fields, Bindings{}, touch_controls),
-          touch_seen(opt.touch || def::sdl::has_touchscreen()) {
+                        defaults(), fields, Bindings{}, touch_controls) {
         if (persist && prefs.empty())
             throw std::runtime_error("Cannot locate user preferences");
-        configuration.load();
+        configuration.load([this](auto code) { return def::sdl::reserved_input(*this, code); });
         for (const auto& warning : configuration.warnings()) SDL_Log("%s", warning.c_str());
         values.spatial |= opt.stereo;
         values.interpolate |= opt.interpolate;
+        if (opt.touch && values.touch == def::sdl::TouchControls::automatic)
+            values.touch = def::sdl::TouchControls::on;
         if (opt.video)
             values.native.video_mode = int16_t(opt.video);
-        if (values.fullscreen && !display.set_fullscreen(true))
-            values.fullscreen = false;
-        session = std::make_unique<Session>(opt.data, &values.native, (persist ? prefs : opt.data) / "DSCORES.DAV",
+        session = std::make_unique<Session>(opt.data, values.native, (persist ? prefs : opt.data) / "DSCORES.DAV",
                                             audio.available());
         const auto& pack_dirs = opt.pack_dirs;
         if (installed || !pack_dirs.empty()) {
@@ -104,7 +103,10 @@ struct Window {
             values.hd |= !pack_dirs.empty();
             values.pack_sounds |= !pack_dirs.empty();
         }
-        update_layout();
+        if (values.fullscreen && !def::sdl::fixed_display())
+            changed("fullscreen");
+        else update_layout();
+        if (audio.available()) changed("volume");
         save_scores();
         if (!audio.available())
             SDL_Log("Audio unavailable, continuing silently");
@@ -124,18 +126,18 @@ struct Window {
     bool has_pack_art() const { return named_art[session->screen.mode]; }
     def::Filter active_filter() const { return values.hd && has_pack_art() ? values.pack_filter : values.filter; }
 
+    static bool reserved(SDL_Scancode code) {
+        return !keyboard_scan(code) || code == SDL_SCANCODE_ESCAPE || code == SDL_SCANCODE_F10;
+    }
+
     std::optional<std::string_view> available(std::string_view id) const {
         const bool packed = values.hd && has_pack_art();
         if ((id == "filter" && packed) || (id == "pack_filter" && !packed)) return std::nullopt;
-        if (id == "video_mode") return "Switch adapters in Dave's F2 panel";
         if (id == "speaker" && session->state.seq.panel.pc) return "Finish Dave's F2 panel first";
         if (id == "pack_artwork" && !has_pack_art()) return "No artwork pack for this adapter";
         if (id == "pack_sounds" && !session->has_pack_audio()) return "No replacement sounds installed";
-        if ((id == "mute" || id == "directional_sound" || id == "pack_sounds") && !audio.available())
+        if ((id == "volume" || id == "mute" || id == "directional_sound" || id == "pack_sounds") && !audio.available())
             return "Audio output unavailable";
-#ifdef __ANDROID__
-        if (id == "fullscreen") return "The window is already fullscreen";
-#endif
         return "";
     }
 
@@ -148,13 +150,11 @@ struct Window {
             }
             controls.clear();
         }
+        if (id == "volume") audio.set_gain(values.volume / 100.f);
         if (id == "mute") audio.pause(true);
         if (id == "filter" || id == "pack_filter") dirty = true;
-        if (id == "touch_controls") {
-            touch_seen |= values.touch;
-            touch.clear();
-        }
-        if (id == "scale" || id == "fullscreen" || id == "touch_controls" || id == "touch_layout")
+        if (id == "touch_controls") touch.clear();
+        if (id == "scale" || id == "fullscreen" || id == "touch_layout")
             update_layout();
     }
 
@@ -168,36 +168,49 @@ struct Window {
         update_layout();
     }
 
+    bool dialog_back(const SDL_Event& event) {
+        const auto& e = event.key;
+        if (initials.active() && !system.paused()) {
+            initials.event(event);
+            update_layout();
+            return true;
+        }
+        const auto& seq = session->state.seq;
+        SDL_Scancode code = no_key;
+        if (!system.paused()) {
+            // Return the key that the current DOS dialog waits for.
+            if (seq.menu.pc == 1 || (seq.menu.pc == 2 && seq.panel.pc != 3 && seq.config.pc != 2))
+                code = SDL_SCANCODE_ESCAPE;
+            if (seq.menu.pc == 3)
+                code = seq.menu.n == SCAN_F9 ? SDL_SCANCODE_F9 : SDL_SCANCODE_N;
+        }
+        if (code != no_key || !e.down)
+            controls.key(code, SDL_SCANCODE_AC_BACK, e.down, e.repeat);
+        return code != no_key;
+    }
+
     void event(const SDL_Event& e) {
         using def::sdl::AppEvent;
+        if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) &&
+            e.key.scancode == SDL_SCANCODE_AC_BACK && dialog_back(e)) return;
         const auto pointer = def::sdl::pointer(display.renderer(), e);
-        if (pointer) {
-            touch_seen |= pointer->finger;
-            update_layout();
-        }
+        if (pointer) update_layout();
         const bool was_paused = system.paused();
         const bool capturing = system.capturing();
+        const bool showed_controls = system.controls_shown();
         const bool handled = system.event(e, pointer);
+        if (showed_controls && !system.controls_shown()) touch.clear();
         if (!capturing && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
             using Sheet = SystemMenu::Sheet;
             const auto code = e.key.scancode;
             if (code == SDL_SCANCODE_F12) {
                 if (system.sheet() == Sheet::touch) system.edit(SystemMenu::Tool::apply);
-                else system.open(was_paused ? Sheet::closed : Sheet::pause);
+                else system.open(was_paused ? Sheet::closed : Sheet::settings, "picture");
                 pause_changed(was_paused);
                 return;
             }
             if (code == SDL_SCANCODE_F2 && was_paused) {
                 system.open(Sheet::touch);
-                return;
-            }
-            if (code == SDL_SCANCODE_F11 || (!was_paused && (e.key.mod & SDL_KMOD_ALT) &&
-                (code == SDL_SCANCODE_RETURN || code == SDL_SCANCODE_KP_ENTER))) {
-                if (available("fullscreen") == "") {
-                    values.fullscreen = !display.fullscreen();
-                    changed("fullscreen");
-                    configuration.commit("fullscreen");
-                }
                 return;
             }
         }
@@ -262,7 +275,7 @@ struct Window {
             controls.event(e.key, int(e.key.scancode));
         if (id >= 0 && pad_button && e.gbutton.button < pad_buttons)
             controls.key(pad_key, SDL_SCANCODE_COUNT + id * pad_buttons + e.gbutton.button, e.gbutton.down);
-        if (pointer) touch.pointer(*pointer, values.touch);
+        if (pointer) touch.pointer(*pointer, system.controls_shown());
     }
 
     void pump(std::span<const def::Stereo> pcm) {
@@ -318,7 +331,7 @@ struct Window {
             touch.clear();
             if (entering_initials())
                 initials.open(display.window(), {3, initials_font, true}, {},
-                              touch_seen || SDL_HasScreenKeyboardSupport());
+                              system.controls_shown() || system.menu_control_visible() || SDL_HasScreenKeyboardSupport());
             else initials.close();
             update_layout();
         }
@@ -349,13 +362,14 @@ struct Window {
             initials.field(display.renderer(), {x + 136 * w / 320, y + (9 + 2 * row) * 8 * h / 200,
                                                  56 * w / 320, 24 * h / 200});
         }
-        system.layout(area, safe, touch_seen, density, picture_bounds, ui.font_metrics());
+        system.layout(area, safe, density, picture_bounds, ui.font_metrics());
         touch.layout(*configuration.layout(), safe);
     }
 
     void paint_control(std::vector<def::UiDraw>& out, std::size_t i, const def::TouchLayout& layout) const {
         const auto first = out.size();
-        system.paint_control(out, i, i == TouchControls::stick && !layout.editing()
+        system.paint_control(out, i, !layout.editing() && touch.held(i),
+                             i == TouchControls::stick && !layout.editing()
                                       ? std::optional(touch.stick_view()) : std::nullopt);
         if (i == TouchControls::jump && (session->state.dave.state & DAVE_JETPACK))
             for (std::size_t j = first; j < out.size(); ++j)
@@ -366,7 +380,7 @@ struct Window {
         const auto area = ui.output();
         std::vector<def::UiDraw> out;
         const auto& layout = *configuration.layout();
-        if (touch_seen && values.touch && !system.paused() && !entering_initials()) {
+        if (system.controls_shown() && !system.paused() && !entering_initials()) {
             for (std::size_t i = 0; i < touch_controls.size(); ++i)
                 if (!layout.hidden(i))
                     paint_control(out, i, layout);

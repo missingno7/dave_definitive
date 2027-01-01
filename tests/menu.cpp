@@ -9,6 +9,7 @@ using client::Window;
 using namespace menu_test;
 using Tool = Window::SystemMenu::Tool;
 using Sheet = Window::SystemMenu::Sheet;
+using TouchMode = def::sdl::TouchControls;
 
 void pad(Window& w, SDL_GamepadButton button) {
     SDL_Event e{};
@@ -54,7 +55,7 @@ void captures(Window& w, const fs::path& output) {
         key(w, SDL_SCANCODE_F10);
         capture("pause");
         activate(w, "settings");
-        for (auto id : {"picture", "sound", "game", "keys", "gamepad", "touch"}) {
+        for (auto id : {"picture", "sound", "keys", "gamepad", "touch"}) {
             page(w, id);
             capture(id);
         }
@@ -82,21 +83,22 @@ void classic_panel(Window& w, const fs::path& file) {
     const auto step = w.session->steps;
     const auto time = w.presentation_seconds;
     const auto elapsed = w.elapsed;
-    key(w, SDL_SCANCODE_F10);
-    activate(w, "settings");
-    page(w, "game");
+    key(w, SDL_SCANCODE_F12);
+    CHECK(w.system.sheet() == Sheet::settings && w.system.page() == "picture");
+    page(w, "sound");
     CHECK(w.available("speaker") == "Finish Dave's F2 panel first");
     change(w, "speaker");
     w.frame(200000000);
-    key(w, SDL_SCANCODE_F10);
+    key(w, SDL_SCANCODE_ESCAPE);
     w.frame(200000000);
-    CHECK(w.session->steps == step && w.presentation_seconds == time && w.elapsed == elapsed);
+    CHECK(!w.system.paused() && w.session->steps == step && w.presentation_seconds == time && w.elapsed == elapsed);
     key(w, SDL_SCANCODE_LEFT);
     for (int i = 0; i < 30; ++i) w.advance();
     key(w, SDL_SCANCODE_RETURN);
     for (int i = 0; i < 30; ++i) w.advance();
     CHECK(w.session->config.video_mode == 2 && w.session->screen.mode == DATA_MODE_EGA);
-    key(w, SDL_SCANCODE_ESCAPE);
+    key(w, SDL_SCANCODE_AC_BACK);
+    CHECK(!w.system.paused());
     for (int i = 0; i < 60 && w.session->state.seq.panel.pc; ++i) w.advance();
     CHECK(!w.session->state.seq.panel.pc);
     Window after(w.opt, std::nullopt, file);
@@ -120,7 +122,15 @@ int main(int argc, char** argv) try {
     opt.frames = 10000;
     {
         Window bare(opt, std::nullopt);
-        key(bare, SDL_SCANCODE_F10);
+        CHECK(bare.values.touch == TouchMode::automatic && !bare.system.controls_shown());
+        const auto fire = bare.system.control_bounds("fire");
+        tap(bare, fire);
+        CHECK(bare.system.controls_shown() && bare.system.menu_control_visible() &&
+              bare.touch.held(client::TouchControls::fire));
+        key(bare, SDL_SCANCODE_LSHIFT);
+        CHECK(!bare.system.controls_shown() && !bare.touch.held(client::TouchControls::fire));
+        tap(bare, fire);
+        key(bare, SDL_SCANCODE_AC_BACK);
         CHECK(bare.system.paused() && bare.session->steps == 0);
         activate(bare, "settings");
         CHECK(bare.available("pack_artwork") == "No artwork pack for this adapter");
@@ -140,6 +150,16 @@ int main(int argc, char** argv) try {
         def::export_pack(pack, opt.pack_dirs.front());
     }
     const auto file = work / "settings.json";
+    {
+        const auto reserved_file = work / "reserved.json";
+        const auto json = R"({"bindings":{"up":{"key":)" + std::to_string(SDL_SCANCODE_F12) + "}}}";
+        CHECK(def::write_text_file_atomic(reserved_file, json).status == def::TextWriteStatus::Written);
+        Options bare = opt;
+        bare.pack_dirs.clear();
+        Window reserved(bare, std::nullopt, reserved_file);
+        CHECK(reserved.session->config.keys[BIND_N] == keyboard_scan(SDL_SCANCODE_UP));
+        CHECK(!reserved.configuration.warnings().empty());
+    }
     Window w(opt, std::nullopt, file);
     w.display.set_vsync(false);
     w.frame(100000000);
@@ -153,10 +173,17 @@ int main(int argc, char** argv) try {
     activate(w, "settings");
     for (auto id : {"fullscreen", "pack_filter", "scale", "interpolation", "pack_artwork", "filter"}) change(w, id);
     page(w, "sound");
-    for (auto id : {"mute", "directional_sound", "pack_sounds"}) change(w, id);
-    page(w, "game");
-    change(w, "video_mode");
-    change(w, "speaker");
+    for (auto id : {"volume", "mute", "directional_sound", "pack_sounds", "speaker"}) change(w, id);
+    CHECK(w.values.volume != 100 && w.values.muted);
+    const auto volume = w.values.volume;
+    change(w, "mute");
+    CHECK(w.values.volume == volume && !w.values.muted);
+    change(w, "mute");
+    const auto sheet = w.system.sheet();
+    key(w, SDL_SCANCODE_RETURN, SDL_KMOD_LALT);
+    CHECK(!w.values.fullscreen && w.system.sheet() == sheet && w.values.volume == volume);
+    key(w, SDL_SCANCODE_F11);
+    CHECK(w.values.fullscreen && w.system.sheet() == sheet);
     page(w, "keys");
     for (int i = 0; i < BIND_COUNT; ++i) {
         const auto id = client::actions[i].id;
@@ -171,9 +198,8 @@ int main(int argc, char** argv) try {
     activate(w, "up");
     key(w, SDL_SCANCODE_W);
     CHECK(w.session->config.keys[BIND_N] == keyboard_scan(SDL_SCANCODE_W));
-    key(w, SDL_SCANCODE_RIGHT);
     activate(w, "up");
-    key(w, SDL_SCANCODE_Q);
+    key(w, SDL_SCANCODE_F12);
     CHECK(w.system.capturing() && w.session->config.keys[BIND_N] == keyboard_scan(SDL_SCANCODE_W));
     key(w, SDL_SCANCODE_ESCAPE);
     page(w, "gamepad");
@@ -194,6 +220,8 @@ int main(int argc, char** argv) try {
     pad(w, SDL_GAMEPAD_BUTTON_START);
     CHECK(w.configuration.bindings().binding(client::actions.size() - 1).alternate_button == SDL_GAMEPAD_BUTTON_START);
     page(w, "touch");
+    change(w, "touch_controls");
+    CHECK(w.values.touch == TouchMode::on);
     change(w, "touch_controls");
     activate(w, "touch_layout");
     const auto before = w.configuration.layout()->anchors()[0];
@@ -220,9 +248,9 @@ int main(int argc, char** argv) try {
     }
     CHECK(std::ranges::equal(w.configuration.layout()->anchors(), after.configuration.layout()->anchors()));
     CHECK(w.configuration.layout()->opacity() == after.configuration.layout()->opacity());
-    CHECK(!after.values.touch);
+    CHECK(after.values.touch == TouchMode::off && !after.system.controls_shown());
     tap(after, after.system.control_bounds(def::sdl::menu_control));
-    CHECK(after.system.paused() && after.session->steps == 0);
+    CHECK(after.system.paused() && after.session->steps == 0 && !after.system.controls_shown());
     key(w, SDL_SCANCODE_ESCAPE);
     activate(w, "resume");
     CHECK(!w.system.paused());

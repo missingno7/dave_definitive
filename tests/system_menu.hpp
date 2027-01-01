@@ -2,10 +2,11 @@
 #include "window.hpp"
 
 namespace menu_test {
-inline void key(client::Window& w, SDL_Scancode code) {
+inline void key(client::Window& w, SDL_Scancode code, SDL_Keymod mod = SDL_KMOD_NONE) {
     SDL_Event e{};
     e.type = SDL_EVENT_KEY_DOWN;
     e.key.scancode = code;
+    e.key.mod = mod;
     e.key.down = true;
     w.event(e);
     e.type = SDL_EVENT_KEY_UP;

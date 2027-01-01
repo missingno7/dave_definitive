@@ -74,8 +74,9 @@ int main(int argc, char** argv) {
     settings cfg{};
     settings_default(&cfg);
     cfg.control[1] = 0;
-    auto create = [&] { return std::make_unique<Session>(argv[1], cfg, fs::path{}, true); };
-    auto a = create(), b = create();
+    auto reference_cfg = cfg;
+    auto a = std::make_unique<Session>(argv[1], cfg, fs::path{}, true);
+    auto b = std::make_unique<Session>(argv[1], reference_cfg, fs::path{}, true);
     frame_input input{};
     input.dir = DIR_NONE;
     int left = 0, right = 0, center = 0;

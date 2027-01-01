@@ -36,7 +36,7 @@ Assets::Assets(const fs::path& dir, const fs::path& path) {
         throw std::runtime_error(error);
 }
 
-Session::Session(const fs::path& dir, NativeSettings cfg, const fs::path& path, bool render_pcm)
+Session::Session(const fs::path& dir, settings& cfg, const fs::path& path, bool render_pcm)
     : Assets(dir, path),
       Simulation(data.game, data.presentation.sounds, cfg, scores.empty() ? nullptr : bytes(scores)),
       speaker(render_pcm ? sound_create(&data.presentation.sounds, rate) : nullptr, sound_destroy),

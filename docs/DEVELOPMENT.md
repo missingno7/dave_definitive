@@ -11,13 +11,13 @@ The rules run as C11 without SDL, graphics or the original executable running. T
 
 For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `game_data` beside the executable. The client reads the original directory. An existing `DSCORES.DAV` can seed the score table. Normal play writes scores and `settings.json` in the SDL preferences folder for Definitive/Dave. The first run with the system menu starts with default settings.
 
-Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 opens the classic control panel, F9 pauses and Esc opens the game's quit prompt. F10 or F12 opens the system menu and pauses game time. F11 toggles fullscreen, as does Alt+Enter outside the system menu. The system menu edits the same original keyboard and speaker values as F2. Use F2 to switch the original video adapter.
+Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 opens the classic control panel, F9 pauses and Esc opens the game's quit prompt. F10 opens Pause. F12 opens Picture settings directly. Both pause game time. F11 and Alt+Enter toggle fullscreen in play and in the system menu. The system menu edits the same original keyboard and speaker values as F2. Use F2 to switch the original video adapter.
 
-Use the D-pad for directions, south for Up, west for Ctrl, east for Alt, north for Enter and Start for the system menu by default. On touchscreens, drag the stick to steer, tap Jump and hold Fire to start. Tap Menu to open the system menu. Use Touch layout or F2 inside the system menu to edit the controls.
+Use the D-pad for directions, south for Up, west for Ctrl, east for Alt, north for Enter and Start for the system menu by default. On touchscreens, drag the stick to steer, tap Jump and hold Fire to start. Auto shows touch controls after finger input. Menu stays available after finger input even when the controls are off. Use Touch layout or F2 inside the system menu to edit the controls.
 
 Space or Fire leaves the ending. At the initials prompt, use the physical keyboard, the touch grid or the gamepad. Move with the D-pad, select with south, delete with east and confirm with north. The virtual keyboard waits for the game's cursor to accept each press. Original F-key dialogs still use keyboard shortcuts.
 
-Enable **Directional sound** in Sound or pass `--stereo` to position effects at their logical screen coordinates. Global sounds stay centered. Output mute leaves original speaker timing intact.
+Enable **Directional sound** in Sound or pass `--stereo` to position effects at their logical screen coordinates. Global sounds stay centered. Volume defaults to the original loudness at 100. Volume and Mute leave original speaker timing intact.
 
 ## Presentation
 
