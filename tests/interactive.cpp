@@ -267,7 +267,8 @@ int main(int argc, char** argv) {
         press(key, false);
     };
     w.frame(100000000);
-    w.touch.project({0, 0, 320, 240});
+    const def::Box touch_area{0, 0, 320, 240};
+    w.touch.project(touch_area, touch_area, touch_area);
     const auto fire = w.touch.bounds(3);
     w.touch.pointer({def::sdl::Phase::down, 40, fire.x + fire.w / 2, fire.y + fire.h / 2, true}, false);
     w.frame(150000000);
@@ -435,7 +436,7 @@ int main(int argc, char** argv) {
     w.controls.event(e, SDL_SCANCODE_COUNT);
     w.controls.disconnect(0);
     CHECK(w.controls.sample(w.session->config).dir == DIR_W);
-    w.touch.project({0, 0, 320, 240});
+    w.touch.project(touch_area, touch_area, touch_area);
     frame_input touched{};
     w.touch.pointer({def::sdl::Phase::down, 43, 263, 178, false}, false);
     touched.dir = DIR_NONE;
@@ -482,12 +483,16 @@ int main(int argc, char** argv) {
         CHECK(tablet.session->state.mode == MODE_PLAY);
         CHECK(!tablet.touch.tapped());
     }
-    w.touch.begin_edit();
+    w.choose(9);
     w.touch.pointer({def::sdl::Phase::down, 46, 950, 50, true}, true);
     CHECK(w.touch.editing() && !w.touch.take_menu_request());
     w.touch.clear();
     CHECK(w.touch.editing() && !w.touch.take_menu_request());
-    w.touch.cancel_edit();
+    const auto editor_safe = w.ui.safe();
+    const int cancel_x = editor_safe.x + editor_safe.w * 93 / 100;
+    const int cancel_y = editor_safe.y + editor_safe.h * 8 / 100;
+    w.touch.pointer({def::sdl::Phase::down, 46, cancel_x, cancel_y, true}, true);
+    w.touch.pointer({def::sdl::Phase::up, 46, cancel_x, cancel_y, true}, true);
     CHECK(!w.touch.editing());
 
     SDL_Event lost{};
@@ -503,15 +508,12 @@ int main(int argc, char** argv) {
     game.score = 98765;
     for (int i = 0; i < 1200 && !w.entering_initials(); ++i) w.advance();
     CHECK(w.entering_initials() && w.initials.visible());
-    w.frame(0);
-    def::Box first{};
-    w.initials.draw([&](auto box, auto label, bool) { if (label == "A") first = box; });
     SDL_Event name_touch{};
     name_touch.type = SDL_EVENT_FINGER_DOWN;
     name_touch.tfinger.touchID = 1;
     name_touch.tfinger.fingerID = 1;
-    name_touch.tfinger.x = (first.x + first.w / 2.0f) / w.ui.output().w;
-    name_touch.tfinger.y = (first.y + first.h / 2.0f) / w.ui.output().h;
+    name_touch.tfinger.x = .16f;
+    name_touch.tfinger.y = .71f;
     w.event(name_touch);
     const auto pad = [&](int button) {
         SDL_Event event{};

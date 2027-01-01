@@ -14,9 +14,7 @@ class XorArt {
     std::array<Cache, 2 + MONSTER_COUNT + SHOT_COUNT + EXPLOSION_COUNT> cache_{};
 
 public:
-    def::SceneSample prepare(const Session& s, const def::SceneSample& inputs,
-                             def::sdl::SceneRenderer& renderer, bool hd, bool smooth) {
-        auto output = inputs;
+    void prepare(const Session& s, def::SceneSample& scene, def::sdl::SceneRenderer& renderer, bool hd, bool smooth) {
         const auto& palette = s.screen.palettes[s.screen.mode];
         const auto painted = [&](const def::PresentedObject& o) {
             return hd && renderer.has_part_replacement(o);
@@ -28,8 +26,9 @@ public:
             return item.id.slot >= 1 && item.id.slot < cache_.size()
                        ? int(std::round(item.position.x)) & shift_mask : 0;
         };
-        for (std::size_t i = 0; i < inputs.objects.size(); ++i) {
-            const auto& actor = inputs.objects[i];
+        // Resolve front to back so each actor still sees the original layers below it.
+        for (std::size_t i = scene.objects.size(); i-- > 0;) {
+            auto& actor = scene.objects[i];
             const unsigned slot = actor.id.slot;
             if (slot < 1 || slot >= cache_.size() || painted(actor)) continue;
             const int shift = native_shift(actor);
@@ -45,12 +44,12 @@ public:
             const int w = packed ? art->width : int(actor.size.width), h = int(actor.size.height);
             const int x = int(std::round(actor.position.x)) - shift, y = int(std::round(actor.position.y));
             if (w > art->width || h > art->height) throw std::runtime_error("Invalid actor bounds");
-            if (x + w <= inputs.camera.x || x >= inputs.camera.x + 320 || y >= 166 || y + h <= 16)
+            if (x + w <= scene.camera.x || x >= scene.camera.x + 320 || y >= 166 || y + h <= 16)
                 continue;
             std::vector<std::uint8_t> under(w * h);
             bool cutout = false;
             for (std::size_t j = 0; j < i; ++j) {
-                const auto& previous = inputs.objects[j];
+                const auto& previous = scene.objects[j];
                 const int bias = native_shift(previous);
                 const int dx = int(std::round(previous.position.x)) - x - bias;
                 const int dy = int(std::round(previous.position.y)) - y;
@@ -74,24 +73,22 @@ public:
             if (cutout) continue;
             std::vector<std::uint8_t> mask(w * h);
             bool changed = packed && (shift || w != actor.size.width);
-            for (int v = 0; v < h; ++v)
-                for (int u = 0; u < w; ++u) {
+            const int all = s.screen.mode == DATA_MODE_CGA ? 3 : s.screen.mode == DATA_MODE_EGA ? 15 : 255;
+            def::place_art(w, h, {0, 0, w, h, art->width, art->height}, art->width, art->height,
+                [&](std::size_t at, int u, int v) {
                     const auto src = art->at(u, v);
-                    const int at = v * w + u;
                     if (stencil) {
-                        const auto bits = stencil->pixels[v * stencil->width + u];
-                        const int all = s.screen.mode == DATA_MODE_CGA ? 3 : s.screen.mode == DATA_MODE_EGA ? 15 : 255;
+                        const auto bits = stencil->at(u, v);
                         mask[at] = bits == all && !src;
                         changed |= bits && !mask[at];
+                        under[at] = (under[at] & bits) | src;
                     } else {
                         mask[at] = !src;
                         changed |= src && under[at];
+                        under[at] ^= src;
                     }
-                }
+                });
             if (!changed) continue;
-            def::stamp({under, w, h}, 0, 0, {art->pixels, art->width, art->height},
-                       {.blend = stencil ? def::IndexBlend::Mask : def::IndexBlend::Xor,
-                        .mask = stencil ? def::ByteView(stencil->pixels) : def::ByteView{}});
             // Keep at most one scratch texture per physical draw slot.
             auto& cache = cache_[slot];
             const auto key = (std::uint64_t{1} << 55) | slot;
@@ -101,11 +98,10 @@ public:
                                     std::vector<def::Color>(palette.begin(), palette.end()), std::move(mask)),
                                     w, h, 0, 0});
             }
-            output.objects[i].asset = key;
-            output.objects[i].position.x -= shift;
-            output.objects[i].size.width = w;
+            actor.asset = key;
+            actor.position.x -= shift;
+            actor.size.width = w;
         }
-        return output;
     }
 };
 } // namespace client

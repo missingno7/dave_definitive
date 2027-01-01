@@ -90,7 +90,7 @@ struct Window {
     static constexpr int pad_buttons = SDL_GAMEPAD_BUTTON_COUNT;
     double elapsed{};
     double presentation_seconds{};
-    def::Box picture_space{};
+    def::Box picture_bounds{};
     bool quit{}, menu{}, muted{}, dirty{true}, skip_delta{};
 
     explicit Window(const Options& options)
@@ -179,7 +179,6 @@ struct Window {
         audio.pause(true);
         update_layout();
     }
-    bool fullscreen() const { return SDL_GetWindowFlags(display.window()) & SDL_WINDOW_FULLSCREEN; }
     bool has_pack_art() const { return named_art[session->screen.mode]; }
     bool has_pack() const { return has_pack_art() || session->has_pack_audio(); }
     def::Filter active_filter() const { return hd && has_pack_art() ? hd_filter : filter; }
@@ -217,7 +216,7 @@ struct Window {
             audio.pause(true);
             break;
         case 3:
-            if (!display.fullscreen(display.window(), !fullscreen()))
+            if (!display.set_fullscreen(!display.fullscreen()))
                 SDL_Log("%s", SDL_GetError());
             controls.clear();
             break;
@@ -442,7 +441,23 @@ struct Window {
         dirty |= session->out.n_draws > 0;
     }
 
-    void layout_options() {
+    void update_layout() {
+        ui.update();
+        const auto area = ui.output(), safe = ui.safe();
+        const bool naming = !menu && initials.active();
+        const auto available = naming ? initials.layout(safe, area.h, ui.pixels_per_mm()) : safe;
+        picture_bounds = def::fit_frame(available != safe ? available : area, 320, 240, 1.0, frame_scale);
+        const auto [x, y, w, h] = picture_bounds;
+        if (naming) {
+            const int row = session->state.seq.high_score.i;
+            initials.field(display.renderer(), {x + 136 * w / 320, y + (9 + 2 * row) * 8 * h / 200,
+                                                 56 * w / 320, 24 * h / 200});
+        } else {
+            touch.project(area, safe, picture_bounds);
+        }
+        if (!menu)
+            return;
+
         using enum def::MenuRowKind;
         const char* scale_name = frame_scale == def::FrameScale::fit ? "Fit"
             : frame_scale == def::FrameScale::integer ? "Integer" : "Stretch";
@@ -453,7 +468,7 @@ struct Window {
             {action, "Resume"},
             {value, "Filter", std::string(def::scaler(active_filter()).name)},
             {value, output_setting.label, output_setting.value},
-            {action, fullscreen() ? "Windowed" : "Fullscreen"},
+            {action, display.fullscreen() ? "Windowed" : "Fullscreen"},
             {value, "Interpolation", interpolate ? "On" : "Off"},
             {value, "HD art", !has_pack() ? "Not installed" : hd ? "On" : "Off"},
             {value, "Stereo", stereo_setting.value},
@@ -462,28 +477,9 @@ struct Window {
             {action, "Touch controls"},
         }}});
         const bool finger = touch.visible();
-        options_menu.layout(ui.safe(), {.footer_rows = 1, .list = true, .outside_closes = false,
+        options_menu.layout(safe, {.footer_rows = 1, .list = true, .outside_closes = false,
                                         .autosize = true, .row_gap = finger ? 4 : 2,
-                                        .pixels_per_mm = finger ? ui.pixels_per_mm() : 0, .touch = finger});
-    }
-
-    void update_layout() {
-        ui.update();
-        const auto area = ui.output(), safe = ui.safe();
-        const bool naming = !menu && initials.active();
-        const auto available = naming ? initials.layout(safe, area.h, ui.pixels_per_mm()) : safe;
-        picture_space = available != safe ? available : area;
-        const auto picture_area = def::fit_frame(picture_space, 320, 240, 1.0, frame_scale);
-        if (menu)
-            layout_options();
-        if (naming) {
-            const int row = session->state.seq.high_score.i;
-            initials.field(display.renderer(), {picture_area.x + 136 * picture_area.w / 320,
-                picture_area.y + (9 + 2 * row) * 8 * picture_area.h / 200,
-                56 * picture_area.w / 320, 24 * picture_area.h / 200});
-        } else {
-            touch.project(area, safe, picture_area);
-        }
+                                        .pixels_per_mm = finger ? ui.pixels_per_mm() : 0, .touch = finger}, area);
     }
 
     void render_level(def::Box r, std::vector<def::InspectedPart>* inspection = nullptr, bool draw_hud = true) {
@@ -508,17 +504,19 @@ struct Window {
         };
         auto ren = display.renderer();
         const auto bg = palette[0];
-        SDL_FRect area{float(r.x), float(r.y), float(r.w), float(r.h)};
-        if (!SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255) || !SDL_RenderFillRect(ren, &area))
-            throw std::runtime_error(SDL_GetError());
+        const SDL_FRect area{float(r.x), float(r.y), float(r.w), float(r.h)};
         auto world = scene.has_world() ? scene.sample(elapsed / session->period(), interpolate && scene.ready())
                                        : def::SceneSample{};
-        if (hd && has_pack_art()) {
+        const bool pack_art = hd && has_pack_art();
+        bool backdrop = false;
+        if (pack_art) {
             const SDL_FRect field{area.x, area.y + line(16), area.w, float(line(166) - line(16))};
             const double range = (LEVEL_COLS - VIEW_COLUMNS) * 16.;
             const int level = scene.has_world() ? session->state.level.index + 1 : 0;
-            backdrops.draw(ren, pack_layers, p.mode, level, world.camera.x / range, area, field);
+            backdrop = backdrops.draw(ren, pack_layers, p.mode, level, world.camera.x / range, area, field);
         }
+        if (!backdrop && (!SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255) || !SDL_RenderFillRect(ren, &area)))
+            throw std::runtime_error(SDL_GetError());
         if (draw_hud)
             draw(p.page.hud, 0, 200);
         if (scene.has_world()) {
@@ -529,28 +527,27 @@ struct Window {
             if (hd)
                 scene_pack.animate(world, now);
             scene_pack.bind(world, native);
+            const auto glows = hd ? scene_pack.glows(world) : def::SceneSample{};
+            const auto original = inspection ? world.objects : std::vector<def::PresentedObject>{};
             const auto first = inspection ? inspection->size() : 0;
-            auto resolved = xor_art.prepare(*session, world, sprites, hd && has_pack_art(), interpolate);
+            xor_art.prepare(*session, world, sprites, pack_art, interpolate);
             if (hd)
-                scene_pack.variants(resolved, [&](unsigned slot) { return scene.cell(slot, p.mode); });
+                scene_pack.variants(world, [&](unsigned slot) { return scene.cell(slot, p.mode); });
             // The player can overlap the upper border on a warp jump.
             const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
-            draw(resolved, top, 166, true);
-            if (hd && !pack_layers.empty()) {
-                const auto glows = scene_pack.glows(world);
-                if (!glows.objects.empty())
-                    sprites.draw_clipped(glows, r, {320, 200}, {r.x, r.y + line(16), r.w, line(166) - line(16)},
-                                         active_filter(), false, palette);
-            }
+            draw(world, top, 166, true);
+            if (!glows.objects.empty())
+                sprites.draw_clipped(glows, r, {320, 200}, {r.x, r.y + line(16), r.w, line(166) - line(16)},
+                                     active_filter(), false, palette);
             if (inspection) {
                 for (std::size_t i = first; i < inspection->size(); ++i) {
                     auto& part = (*inspection)[i];
-                    const auto asset = world.objects[i - first].asset;
+                    const auto& object = original[i - first];
                     if (scene_pack.is_variant(part.object.asset)) {
-                        part.object = world.objects[i - first];
+                        part.object = object;
                         part.source = "tile variant";
-                    } else if (part.object.asset != asset) {
-                        part.object = world.objects[i - first];
+                    } else if (part.object.asset != object.asset) {
+                        part.object = object;
                         part.source = part.object.id.slot == 1 ? "indexed mask" : "indexed XOR";
                         part.reason.clear();
                     }
@@ -569,7 +566,7 @@ struct Window {
         }
         // The DOS window clears its interior by writing opaque spaces. A
         // transparent font needs a single backing surface below all glyphs.
-        if (hd && has_pack_art() && p.page.window) {
+        if (pack_art && p.page.window) {
             const auto column = [&](int x) { return int(std::round(x * r.w / 320.)); };
             const int x = column(p.win_x1 * 8), y = line(p.win_y1 * 8);
             const SDL_FRect bounds{float(r.x + x), float(r.y + y), float(column((p.win_x2 + 1) * 8) - x),
@@ -578,29 +575,34 @@ struct Window {
         }
         draw(p.page.overlay, 0, 200);
     }
-    def::Box draw_picture(def::Box area) {
+    void paint_picture(def::Box r) {
         const bool enhanced = (interpolate && scene.ready()) || (hd && has_pack_art());
         if (dirty && !enhanced) {
             session->colors(rgba);
             picture.upload(PRESENT_WIDTH, PRESENT_HEIGHT, rgba, def::scaler(filter));
             dirty = false;
         }
-        auto r = def::fit_frame(area, 320, 240, 1.0, frame_scale);
         SDL_FRect dst{float(r.x), float(r.y), float(r.w), float(r.h)};
         auto ren = display.renderer();
-        if (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren))
+        int width{}, height{};
+        const bool fills_output = !r.x && !r.y && SDL_GetCurrentRenderOutputSize(ren, &width, &height) &&
+            r.w == width && r.h == height && !SDL_RenderViewportSet(ren) && !SDL_RenderClipEnabled(ren);
+        if (!fills_output && (!SDL_SetRenderDrawColor(ren, 0, 0, 0, 255) || !SDL_RenderClear(ren)))
             throw std::runtime_error(SDL_GetError());
         if (enhanced)
             render_level(r);
         else if (!SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
             throw std::runtime_error(SDL_GetError());
-        return r;
+    }
+
+    def::Box draw_picture(def::Box area) {
+        const auto bounds = def::fit_frame(area, 320, 240, 1.0, frame_scale);
+        paint_picture(bounds);
+        return bounds;
     }
 
     bool done() const { return quit || session->out.quit_requested || session->steps >= opt.frames; }
     void frame(uint64_t delta) {
-        if (life.take_resume())
-            skip_delta = true;
         if (!menu && !skip_delta)
             elapsed += std::min(0.25, delta / 1.0e9);
         skip_delta = false;
@@ -614,7 +616,7 @@ struct Window {
 
     void render() {
         def::Measure timing(&stats, def::Phase::render);
-        draw_picture(picture_space);
+        paint_picture(picture_bounds);
         if (menu)
             def::sdl::paint_menu(ui, options_menu, "Options", {"F2  Touch layout"});
         if (!menu && entering_initials()) {

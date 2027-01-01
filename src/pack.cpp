@@ -266,8 +266,7 @@ void dave_pack_views(def::PackCatalog& catalog, const fs::path& data) {
                         g.level.index = level;
                         load_level(&g, &originals.data.game, &session.out);
                         redraw_screen(&g, &io, &session.out);
-                        if (!present_frame(&session.screen, &session.out, nullptr))
-                            throw std::runtime_error("Cannot capture Dave level");
+                        session.apply_picture();
                     }
                     std::vector<def::Color> pixels(PRESENT_PIXELS);
                     session.colors(pixels);

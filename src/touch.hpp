@@ -27,12 +27,13 @@ public:
         return def::write_text_file_atomic(path, layout_.save()).status == def::TextWriteStatus::Written;
     }
 
-    void project(def::Box area) { project(area, area, area); }
-
     void project(def::Box area, def::Box safe, def::Box picture) {
         layout_.project(area, 1.0);
-        editor_.safe_area(safe);
-        if (editing() || (area == area_ && safe == safe_ && picture == picture_)) return;
+        if (editing()) {
+            editor_.layout(safe, layout_);
+            return;
+        }
+        if (area == area_ && safe == safe_ && picture == picture_) return;
         area_ = area;
         safe_ = safe;
         picture_ = picture;
@@ -109,7 +110,7 @@ public:
     void begin_edit() { layout_.begin(); pad_.reset(); }
     void cancel_edit() { layout_.finish(false); editor_.lost(layout_); pad_.reset(); }
 
-    void draw(def::sdl::Overlay& ui, bool flying = false) {
+    void draw(const def::sdl::Overlay& ui, bool flying = false) const {
         if (!visible()) return;
         const std::array<std::string_view, count> labels{"Move", flying ? "UP" : "JUMP", "Jetpack", "Fire", "Menu"};
         const std::array<bool, count> held{
@@ -134,7 +135,6 @@ public:
 
 private:
     enum Control { stick, jump, jetpack, fire, menu, count };
-    def::TouchLayout& play_layout() { return automatic_ && !customized_ && !editing() ? *automatic_ : layout_; }
     const def::TouchLayout& play_layout() const { return automatic_ && !customized_ && !editing() ? *automatic_ : layout_; }
 
     def::TouchLayout layout_{{0, 0, 1000, 600}, {{32, 340, 250, 220}, {640, 380, 100, 100},
