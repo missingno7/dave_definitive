@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "content_catalog.hpp"
 #include <definitive/sound_emitter.hpp>
 #include <cstring>
 #include <cstdlib>
@@ -116,11 +117,11 @@ int main(int argc, char** argv) try {
     constexpr SDL_Scancode map[] = {SDL_SCANCODE_SPACE, SDL_SCANCODE_RIGHT, SDL_SCANCODE_PAGEUP,
         SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_LALT, SDL_SCANCODE_LCTRL,
         SDL_SCANCODE_DOWN, SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_RETURN};
-    const auto* catalog_report = std::getenv("DAVE_CATALOG_REPORT");
+    const auto catalog_report = def::catalog_report_path();
     std::optional<def::PackCatalog> catalog;
     std::optional<def::CatalogAudit> audit;
     std::optional<def::SceneSnapshot> previous_scene;
-    if (catalog_report) {
+    if (!catalog_report.empty()) {
         catalog.emplace(dave_pack(*session, true));
         audit.emplace(*catalog);
     }
@@ -156,7 +157,6 @@ int main(int argc, char** argv) try {
             check_scene(window, replacements);
             if (audit) {
                 auto scene = dave_catalog_scene(*session, window.scene, *catalog);
-                std::vector<def::SoundEmission> cues;
                 for (unsigned i = 0; i < session->out.n_sounds; ++i) {
                     const auto cue = session->out.sounds[i];
                     if (cue < 0) continue;
@@ -172,9 +172,10 @@ int main(int argc, char** argv) try {
                         event.epoch = publication->epoch();
                         break;
                     }
-                    cues.push_back(event);
+                    audit->queue(event);
                 }
-                audit->observe(scene, cues);
+                audit->observe(scene);
+                audit->capture(scene, PRESENT_WIDTH, PRESENT_HEIGHT, window.scene.ready() ? 2 : 1);
                 previous_scene = std::move(scene);
             }
             for (int i = 0; session->steps > 1 && i < session->out.n_draws; ++i) {
@@ -207,10 +208,7 @@ int main(int argc, char** argv) try {
         std::cout << "Checked " << replacements << " HD submissions during playback\n";
     }
     if (usage) usage->report(report, dave_pack(*session, true));
-    if (audit) {
-        std::ofstream details(std::string(catalog_report) + ".txt");
-        if (const auto status = audit->report(details, fs::u8path(catalog_report))) return status;
-    }
+    if (audit) if (const auto status = audit->finish(catalog_report)) return status;
     return log && pixels ? 0 : 1;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

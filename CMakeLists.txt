@@ -41,7 +41,7 @@ target_include_directories(dave_platform PUBLIC native/platform)
 target_link_libraries(dave_platform PUBLIC dave_game)
 include(cmake/Logic.cmake)
 
-add_library(session STATIC src/session.cpp src/present.cpp src/page.cpp src/scene.cpp src/pack.cpp)
+add_library(session STATIC src/session.cpp src/present.cpp src/page.cpp src/scene.cpp src/pack.cpp src/content_catalog.cpp)
 target_include_directories(session PUBLIC src)
 target_link_libraries(session PUBLIC simulation dave_data def::engine)
 if(ANDROID)
@@ -162,7 +162,7 @@ if(BUILD_TESTING)
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/level1.py" $<TARGET_FILE:trace>
                     "${DAVE_DATA}" "${path}" ${end_index} ${score} ${ARGN})
                 set_tests_properties(dos_${name} PROPERTIES ENVIRONMENT
-                    "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software;DAVE_CATALOG_REPORT=${CMAKE_CURRENT_BINARY_DIR}/catalog-${name}.json")
+                    "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software;DEF_CATALOG_REPORT=${CMAKE_CURRENT_BINARY_DIR}/catalog-${name}.json")
             endif()
         endfunction()
         dave_route(level1 "${DAVE_LEVEL1}" 1 3200)
