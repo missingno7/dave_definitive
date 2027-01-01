@@ -32,7 +32,6 @@ std::optional<GameScene::TileCell> GameScene::cell(unsigned slot, unsigned mode)
 void GameScene::publish(const Session& s) {
     const auto& g = s.state;
     const auto& p = s.screen;
-    const auto& seq = g.seq;
     const int previous = column_;
     const bool was_ready = ready_;
     bool change = false, cut = !world_;
@@ -55,12 +54,9 @@ void GameScene::publish(const Session& s) {
             change = true;
         }
     }
-    // Before the first transition wipe the world is still visible. The
-    // input wait following a new view also runs inside the transition.
-    const bool between = (seq.complete.pc > 1 || seq.warp.pc > 1) && !seq.wait_input.pc;
-    world_ = column_ >= 0 && level_ == g.level.index && !between && !seq.ending.pc;
-    ready_ = world_ && (g.mode == MODE_PLAY || g.mode == MODE_DEMO) &&
-             !seq.menu.pc && !seq.panel.pc && !seq.high_score.pc && !seq.config.pc;
+    const auto phase = game_playfield_phase(&g);
+    world_ = column_ >= 0 && level_ == g.level.index && phase != PLAYFIELD_HIDDEN;
+    ready_ = world_ && phase == PLAYFIELD_ACTIVE;
     if (!world_)
         return;
     cut |= ready_ != was_ready;

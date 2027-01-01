@@ -201,6 +201,30 @@ static void test_zero_retrace_quit(void) {
     CHECK(output.n_draws == 0 && output.n_sounds == 0);
 }
 
+static void test_ending_light(void) {
+    reset_game();
+    game.level.index = LEVEL_COUNT - 1;
+    game.level.done = 1;
+    for (unsigned i = 0; i < 440 && !game.seq.ending.pc; ++i)
+        step();
+    CHECK(game.seq.ending.pc && game_playfield_phase(&game) == PLAYFIELD_HIDDEN);
+    unsigned position = 0;
+    for (unsigned i = 0; i < 14; ++i) {
+        step();
+        for (unsigned j = 0; j < output.n_draws; ++j) {
+            const struct draw_cmd *draw = &output.draws[j];
+            CHECK(draw->op == DRAW_TILE);
+            CHECK(draw->a != 0 || draw->b != LEVEL_ROWS - 1);
+            CHECK(draw->c == 10 + (int)((position + 1) % 4));
+            if (position == 46) CHECK(draw->a == 1 && draw->b == 9);
+            if (position == 47) CHECK(draw->a == 0 && draw->b == 8);
+            if (position == 55) CHECK(draw->a == 0 && draw->b == 0);
+            ++position;
+        }
+    }
+    CHECK(position == 56);
+}
+
 static void test_death_wait_repeated_polls(void) {
     reset_game();
     game.dave.state = 0;
@@ -253,6 +277,7 @@ int main(void) {
     test_long_scroll_script();
     test_scroll_limits();
     test_zero_retrace_quit();
+    test_ending_light();
     test_death_wait_repeated_polls();
     test_sound_wait_repoll_and_resume();
     puts("dave-p4: normal order, long scroll, zero-retrace quit, death polling, sound gate passed");

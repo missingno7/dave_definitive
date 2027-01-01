@@ -69,6 +69,8 @@ void check_collisions(struct game *g, const struct resources *r, struct frame_ou
 void pick_up_items(struct game *g, const struct resources *r, struct frame_output *out);
 void level_complete(struct game *g, const struct resources *r, struct frame_input *input,
                     struct frame_output *out);
+enum game_playfield { PLAYFIELD_HIDDEN, PLAYFIELD_STATIC, PLAYFIELD_ACTIVE };
+enum game_playfield game_playfield_phase(const struct game *g);
 void check_warp_transition(struct game *g, const struct resources *r, struct frame_input *input,
                            struct frame_output *out);
 void attract_mode(struct game *g, const struct resources *r, struct frame_input *input,

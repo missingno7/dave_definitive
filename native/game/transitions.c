@@ -8,11 +8,9 @@
  * retrace) is mechanical.
  *
  * Quirks reproduced on purpose:
- *  - the level-6 warp bug (U-M1 item 1, U-M3): leaving the top row at the
- *    far left (view 0, x < 2, y < 16) or far right (view 80, x > 0x132) of
- *    ANY level whose warp is unused starts the warp sequence; the target
- *    table holds 0 for levels without a warp zone, so the next level is
- *    0 - 1 = -1. Level -1 itself is the D4 stand-in (see level.c);
+ *  - the left exit requires Dave above the map. The right exit accepts any
+ *    height. On levels without a warp zone, the original target decodes to
+ *    level -1, which uses the stand-in described in level.c;
  *  - the warp checks g_level_visited[level] BEFORE the level changes: a
  *    warp zone, once used, bounces Dave back (x = 4 or 0x130) instead;
  *  - level_complete restores the pristine map before anything else and
@@ -30,15 +28,37 @@
 #define TUBE_FALL_END 180
 #define CORRIDOR_START_X 0x10
 #define CORRIDOR_END_X 0x130
-#define LAST_LEVEL 9
-#define BORDER_PATH 55
+#define LAST_LEVEL (LEVEL_COUNT - 1)
+
+enum {
+    BEFORE_TRANSITION_WIPE = 1,
+    BORDER_RIGHT = VIEW_COLUMNS - 1,
+    BORDER_BOTTOM = LEVEL_ROWS - 1,
+    SIDE_LENGTH = LEVEL_ROWS - 2,
+    BOTTOM_START = VIEW_COLUMNS + SIDE_LENGTH,
+    LEFT_START = BOTTOM_START + BORDER_RIGHT,
+    BORDER_PATH = LEFT_START + SIDE_LENGTH
+};
 
 enum { STATUS_TROPHY = 5 };
 
+enum game_playfield game_playfield_phase(const struct game *g)
+{
+    const struct sequence *seq = &g->seq;
+    /* Keep the old view until the wipe. Arrival waits already show the new map. */
+    const int transition = seq->complete.pc > BEFORE_TRANSITION_WIPE || seq->warp.pc > BEFORE_TRANSITION_WIPE;
+    if (seq->ending.pc || (transition && !seq->wait_input.pc))
+        return PLAYFIELD_HIDDEN;
+    if ((g->mode == MODE_PLAY || g->mode == MODE_DEMO) &&
+        !seq->menu.pc && !seq->panel.pc && !seq->high_score.pc && !seq->config.pc)
+        return PLAYFIELD_ACTIVE;
+    return PLAYFIELD_STATIC;
+}
+
 static void blank_view(struct frame_output *out)
 {
-    for (int y = 0; y < 10; y++)
-        for (int x = 0; x < 20; x++)
+    for (int y = 0; y < LEVEL_ROWS; y++)
+        for (int x = 0; x < VIEW_COLUMNS; x++)
             out_draw(out, DRAW_TILE, x, y, 0, 0);
 }
 
@@ -47,7 +67,7 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
 {
     struct sequence_frame *s = &g->seq.warp;
     switch (s->pc) {
-    case 1: goto resume_1;
+    case BEFORE_TRANSITION_WIPE: goto resume_BEFORE_TRANSITION_WIPE;
     case 2: goto resume_2;
     case 3: goto resume_3;
     case 4: goto resume_4;
@@ -74,7 +94,7 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
     /* the tube: Dave falls from the top to y = 180 between two tube columns */
     out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
     dave_set_pose(g, POSE_FRONT, 0, out);
-    SEQ_WAIT(1);
+    SEQ_WAIT(BEFORE_TRANSITION_WIPE);
     blank_view(out);
     SEQ_WAIT(2);
     const int tube_tile = rules_for_level(r, s->n)->warp.tube_tile;
@@ -124,16 +144,29 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
     s->pc = 0;
 }
 
+static void draw_ending_light(struct frame_output *out, int position, int frame)
+{
+    int x, y;
+    if (position < VIEW_COLUMNS) {
+        x = position;
+        y = 0;
+    } else if (position < BOTTOM_START) {
+        x = BORDER_RIGHT;
+        y = 1 + position - VIEW_COLUMNS;
+    } else if (position < LEFT_START) {
+        x = BORDER_RIGHT - (position - BOTTOM_START);
+        y = BORDER_BOTTOM;
+    } else {
+        /* The left side overwrites the bottom-left corner in the DOS path. */
+        x = 0;
+        y = BORDER_BOTTOM - 1 - (position - LEFT_START);
+    }
+    out_draw(out, DRAW_TILE, x, y, frame + 10, 0);
+}
+
 /* The ending after level 10: a lit tile chasing round the border until Space. */
 static void ending(struct game *g, struct frame_input *input, struct frame_output *out)
 {
-    int16_t xs[BORDER_PATH + 3], ys[BORDER_PATH + 3];
-    /* the border path, built exactly as the original builds it (U-G8) */
-    for (int i = 0; i < 20; i++) { xs[i] = (int16_t)i; ys[i] = 0; }
-    for (int i = 1; i < 9; i++) { xs[i + 19] = 19; ys[i + 19] = (int16_t)i; }
-    for (int i = 0; i < 20; i++) { xs[i + 28] = (int16_t)(19 - i); ys[i + 28] = 9; }
-    for (int i = 1; i < 9; i++) { xs[i + 46] = 0; ys[i + 46] = (int16_t)(9 - i); }
-
     struct sequence_frame *s = &g->seq.ending;
     switch (s->pc) {
     case 1: goto resume_1;
@@ -141,12 +174,12 @@ static void ending(struct game *g, struct frame_input *input, struct frame_outpu
     }
 
     out_draw(out, DRAW_SET_VIDEO_MODE, 0, 0, 0, 0);
-    for (int i = 0; i < 20; i++) {
+    for (int i = 0; i < VIEW_COLUMNS; i++) {
         out_draw(out, DRAW_TILE, i, 0, 10, 0);
-        out_draw(out, DRAW_TILE, i, 9, 10, 0);
-        if (i >= 1 && i < 9) {
+        out_draw(out, DRAW_TILE, i, BORDER_BOTTOM, 10, 0);
+        if (i >= 1 && i < BORDER_BOTTOM) {
             out_draw(out, DRAW_TILE, 0, i, 10, 0);
-            out_draw(out, DRAW_TILE, 19, i, 10, 0);
+            out_draw(out, DRAW_TILE, BORDER_RIGHT, i, 10, 0);
         }
     }
     out_draw(out, DRAW_TEXT_XOR, -1, 0, 0, 0);
@@ -155,15 +188,15 @@ static void ending(struct game *g, struct frame_input *input, struct frame_outpu
         out_draw(out, DRAW_PRINT_STRING, t, 0, 0, 0);
     out_draw(out, DRAW_TEXT_XOR, 0, 0, 0, 0);
     s->frame = 0; s->pos = 0;
-    int8_t key;
+    uint8_t key;
     do {
         if (s->frame % 4 == 0)
             SEQ_WAIT(1);
-        key = (int8_t)input->key;   /* char: the ASCII byte */
+        key = (uint8_t)input->key;
         if (++s->frame > 3)
             s->frame = 0;
-        out_draw(out, DRAW_TILE, xs[s->pos], ys[s->pos], s->frame + 10, 0);
-        if (++s->pos > BORDER_PATH - 1)
+        draw_ending_light(out, s->pos, s->frame);
+        if (++s->pos == BORDER_PATH)
             s->pos = 0;
     } while (key != ' ');
     take_key(input, out);
@@ -176,7 +209,7 @@ void level_complete(struct game *g, const struct resources *r, struct frame_inpu
 {
     struct sequence_frame *s = &g->seq.complete;
     switch (s->pc) {
-    case 1: goto resume_1;
+    case BEFORE_TRANSITION_WIPE: goto resume_BEFORE_TRANSITION_WIPE;
     case 2: goto resume_2;
     case 3: goto resume_3;
     case 21: goto resume_21;
@@ -188,7 +221,7 @@ void level_complete(struct game *g, const struct resources *r, struct frame_inpu
         SEQ_DONE();
     out_draw(out, DRAW_XOR_SPRITE, 0x48, 0xB8, SPRITE_STATUS, STATUS_TROPHY);
     restore_level_map(g);
-    SEQ_WAIT(1);
+    SEQ_WAIT(BEFORE_TRANSITION_WIPE);
 
     /* the between-levels corridor */
     blank_view(out);
