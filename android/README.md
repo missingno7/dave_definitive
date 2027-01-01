@@ -7,6 +7,5 @@ startup. The default controls use the space alongside the picture when the
 screen has wide enough margins. Game files and settings use app-private
 storage.
 
-On Windows, put the two files in `gamedata` or use `--data-dir`. Pass
-`--hd-pack` when packaging to include a named authored PNG pack with
-`containsOriginalArt` set to false. See [Aqueduct HD](../art/README.md).
+On Windows, put the two files beside `dave_definitive.exe` or in its `game_data` folder.
+See [Aqueduct HD](../art/README.md) for the optional artwork pack.

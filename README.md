@@ -1,13 +1,12 @@
 # Dave Definitive
 
+1. Put `dave_definitive.exe` in your original game folder.
+2. You can also put `DAVE.EXE` and `EGADAVE.DAV` in `game_data` beside the program.
+3. Start the program and choose your game folder if prompted.
+
 An unofficial native port of **Dangerous Dave** for DOS, built on [Definitive Engine](https://github.com/missingno7/definitive_engine). Play with the original CGA, EGA or VGA graphics, or switch to [Aqueduct HD](art/README.md) for illustrated VGA artwork and smooth motion. Both use the same game rules and timing.
 
-## Play on Windows
-
-1. Extract the entire Windows x64 ZIP.
-2. Copy `DAVE.EXE` and `EGADAVE.DAV` from your own DOS game into the extracted `gamedata` folder. Both are required. The port reads the executable as data and never runs it.
-3. Launch **`dave_definitive.exe`** for normal play or **`Dave HD.cmd`** for VGA with HD artwork and interpolation.
-4. Press **Space** on the title screen, then move to begin.
+Press **Space** on the title screen, then move to begin.
 
 | Keys | Action |
 |---|---|
@@ -17,7 +16,7 @@ An unofficial native port of **Dangerous Dave** for DOS, built on [Definitive En
 | F9 / Esc | Pause / quit prompt |
 | F11 / F12 | Fullscreen / display, audio and touch settings |
 
-Use **F12** to switch artwork and interpolation independently. Settings and scores are shared between the two launchers. See [controls and settings](docs/DEVELOPMENT.md#controls-and-settings) for gamepad and touch input.
+Use **F12** to switch artwork and interpolation independently. See [controls and settings](docs/DEVELOPMENT.md#controls-and-settings) for gamepad and touch input.
 
 ## Build from source
 
@@ -29,10 +28,9 @@ cd dave_definitive
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release --prefix dist/Dave
 ```
 
-Put your game files in `dist/Dave/gamedata`. The default build uses classic art. To build the HD pack and install its launcher, follow the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
+The Windows player build is in `latest/`. For Aqueduct HD, put the optional pack in `hd` beside the program and select its artwork in F12. See the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
 
 ## Preview status
 

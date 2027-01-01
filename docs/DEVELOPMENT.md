@@ -9,7 +9,7 @@ The rules run as C11 without SDL, graphics or the original executable running. T
 
 ## Controls and settings
 
-For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `dist/Dave/gamedata`. Installation leaves game files out. The original directory is read-only. An existing `DSCORES.DAV` can seed the score table. Normal play writes scores, control settings and presentation options under the SDL user preferences directory for Definitive/Dave.
+For double-click startup place your own `DAVE.EXE` and `EGADAVE.DAV` in `game_data` beside the executable. Installation leaves game files out. The original directory is read-only. An existing `DSCORES.DAV` can seed the score table. Normal play writes scores, control settings and presentation options under the SDL user preferences directory for Definitive/Dave.
 
 Press Space on the title and use the arrows to leave the blinking start position. Up jumps, Ctrl fires and Alt toggles the jetpack when available. F1 opens help, F2 configures controls, sound and video, F9 pauses and Esc opens the game's quit prompt. F11 or Alt+Enter toggles fullscreen. F12 opens the output menu with filters, interpolation, HD art, stereo, mute and display scale. Display scale defaults to Fit, which preserves the 4:3 image while using the largest available window area. Integer keeps the logical image dimensions at whole-number multiples when the window permits. Stretch fills the output area. This menu pauses game time. Muting the host leaves native sound timing intact.
 
@@ -68,9 +68,6 @@ The campaign uses a single VGA session from a clean score table, with keyboard i
 
 The separate page test seeds doors, warp entrances and score states to exercise all ten transitions, four warp entrances, the ending and initials. Starting separately in each of the ten maps, it also compares every retrace of a 240-step movement, jump and fire script in CGA, EGA and VGA. It compares native pixels, then checks logical submissions with generated 2× page replacements. The TSV lists observed image stems, logical dimensions and submission counts. It does not enumerate unvisited poses. The Escape test visits all four cursor frames. `sdl_default_picture` reuses these scenarios and reads every pixel from the normal SDL picture draw at 320×240, before host controls. Title, play and DOS menus use the independent C renderer when available. The seeded scenarios use the classic indexed reference. SDL event tests cover two simultaneous fingers, cancellation, controller button combinations, removal during movement, focus loss and initials. Hardware input still needs a hands-on pass.
 
-## Windows preview ZIP
+## Windows package
 
-Use the [shared packaging instructions](../android/README.md). Run the tests
-above, including `sdl_hd_pack` when you have an Aqueduct pack. Pass
-`--smoke-data` to start the extracted ZIP with dummy SDL drivers. The ZIP
-and its SHA-256 file go in `build-device/`.
+Use the [shared packaging instructions](../android/README.md). The latest checked build is in `latest/`.

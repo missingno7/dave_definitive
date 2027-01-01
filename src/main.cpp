@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
                 opt.export_pack_dir = fs::u8path(argv[++i]);
             else if (arg == "--test-pack" && i + 1 < argc)
                 test_pack_dir = fs::u8path(argv[++i]);
-            else if (arg == "--data-dir" && i + 1 < argc)
+            else if ((arg == "--data" || arg == "--data-dir") && i + 1 < argc)
                 opt.data = fs::u8path(argv[++i]);
             else if (arg == "--dump-frame" && i + 1 < argc)
                 opt.dump = fs::u8path(argv[++i]);
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
                 if (!opt.video)
                     throw std::runtime_error("Expected cga, ega or vga");
             } else {
-                std::puts("dave_definitive [--version] [--data-dir DIR] [--headless] [--frames N] [--video cga|ega|vga] "
+                std::puts("dave_definitive [--version] [--data DIR] [--headless] [--frames N] [--video cga|ega|vga] "
                           "[--dump-frame FILE] [--export-pack DIR] [--test-pack DIR]"
 #ifdef DAVE_SDL
                           " [--touch] [--stereo] [--interpolate] [--pack DIR] [--check-pack DIR]"
@@ -68,26 +68,18 @@ int main(int argc, char** argv) {
             }
         }
 #ifdef DAVE_SDL
-        const bool default_data = opt.data.empty();
-        if (opt.data.empty())
-            opt.data = def::sdl::base_path() / "gamedata";
         if (!opt.export_pack_dir.empty() || !opt.check_pack_dir.empty() || !test_pack_dir.empty())
             opt.headless = true;
-        if (!opt.headless) {
-            try {
-                return play(opt);
-            } catch (const std::exception& error) {
-                if (!default_data || opt.frames != UINT64_MAX ||
-                    (fs::is_regular_file(opt.data / "DAVE.EXE") && fs::is_regular_file(opt.data / "EGADAVE.DAV"))) throw;
-                opt.data = def::sdl::recover_data_folder("Dave Definitive", error.what(),
-                    def::sdl::preferences("Definitive", "Dave"), [](const auto& folder) {
-                        const Assets checked(folder);
-                        return folder;
-                    });
-                if (opt.data.empty()) throw;
-                return play(opt);
-            }
-        }
+#ifndef __ANDROID__
+        opt.data = def::sdl::player_data("Dave game data", "DAVE.EXE and EGADAVE.DAV", opt.data,
+            def::sdl::preferences("Definitive", "Dave"), !opt.headless && opt.frames == UINT64_MAX,
+            [](const auto& folder) {
+                const Assets checked(folder);
+                return folder;
+            });
+        if (opt.data.empty()) return 2;
+#endif
+        if (!opt.headless) return play(opt);
 #else
         if (opt.data.empty())
             opt.data = "gamedata";

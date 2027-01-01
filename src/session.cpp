@@ -3,19 +3,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <definitive/settings_file.hpp>
+#include <definitive/player_files.hpp>
 #include <definitive/bytes.hpp>
 #include <definitive/spatial.hpp>
 #include <stdexcept>
 
 namespace {
-std::string resource(const fs::path& path) {
+std::string resource(const fs::path& folder, std::string_view name) {
+    const auto path = def::player_child(folder, name);
     auto result = def::read_text_file(path, 1024 * 1024);
     if (result.status != def::TextReadStatus::Loaded)
-        throw std::runtime_error("Dave Definitive needs two files from the original DOS game.\n\n"
-                                 "Copy DAVE.EXE and EGADAVE.DAV into this folder and start again.\n" +
-                                 std::string(reinterpret_cast<const char*>(path.parent_path().u8string().c_str())) +
-                                 "\n\nCannot read " + path.filename().string() +
-                                 ". You can also use --data-dir to select another folder.");
+        throw std::runtime_error("Choose a folder containing a valid copy of " + std::string(name) + ".");
     return std::move(result.text);
 }
 const uint8_t* bytes(const std::string& data) { return reinterpret_cast<const uint8_t*>(data.data()); }
@@ -33,7 +31,7 @@ Assets::Assets(const fs::path& dir, const fs::path& path) {
         if (saved.text.size() == size)
             scores = std::move(saved.text);
     }
-    const auto exe = resource(dir / "DAVE.EXE"), ega = resource(dir / "EGADAVE.DAV");
+    const auto exe = resource(dir, "DAVE.EXE"), ega = resource(dir, "EGADAVE.DAV");
     char error[1024]{};
     if (!data_load_all(bytes(exe), exe.size(), bytes(ega), ega.size(), &data, error, sizeof error))
         throw std::runtime_error(error);

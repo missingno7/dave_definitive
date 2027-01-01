@@ -10,3 +10,4 @@ dist/
 *.idx
 *.zip
 __pycache__/
+/latest/
