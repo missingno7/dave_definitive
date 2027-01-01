@@ -35,6 +35,8 @@ Run `--export-pack DIR` to make a private reference catalog. Each declaration ha
 
 ## Verification
 
+See [fidelity notes](open-questions.md) for original quirks and remaining gaps.
+
 ```powershell
 cmake -S . -B build-core -G Ninja -DCMAKE_BUILD_TYPE=Release -DDAVE_SDL=OFF -DDAVE_DATA=../dave_recon/assets
 cmake --build build-core -j6
