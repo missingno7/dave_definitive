@@ -13,6 +13,7 @@ References such as U-M3 are entries of the reconstruction's `docs/UNDERSTANDING_
 
 - After a change of adapter in F2, DOS can keep the first title flame of the old adapter. The port always takes the one of the current adapter.
 - On level -1 four animated tiles start with another frame, because DOS reads the start from its own memory.
+- A sprite that crosses the last line of the screen ends there. In CGA and VGA, DOS writes the rest to other places of the picture. Only the monsters of level -1 go that low, and in 17 hours of random play there none of them did so inside the view.
 
 ## Faults of the original that are kept
 

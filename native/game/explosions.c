@@ -21,7 +21,8 @@ void spawn_explosion(struct game *g, int16_t x, int16_t y, struct frame_output *
 
 void spawn_dave_explosion(struct game *g, struct frame_output *out)
 {
-    /* A slot is always free: a level has four monsters, and each explodes once. */
+    /* A slot is free for the first one: a level has four monsters, and each explodes once. Who touches
+     * all four in one tick asks for more than there are, and the last requests show nothing. */
     spawn_explosion(g, g->dave.x, (int16_t)(g->dave.y + 3), out);
     g->dave.death_timer = DEATH_TIMER_TICKS;
 }

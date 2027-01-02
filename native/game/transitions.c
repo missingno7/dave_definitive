@@ -2,10 +2,8 @@
  * Leaving a level: level_complete (DAVE.C cs 0x39A3, census F_3BA3) and
  * check_warp_transition (cs 0x32CB, census F_34CB).
  *
- * Both are long multi-retrace sequences inside one pipeline call; every
- * WaitVBL is counted in out->retraces at its place, and the loops are
- * written per retrace so that the D2 restructuring (one game step per
- * retrace) is mechanical.
+ * Both take many retraces inside one pipeline call. They go on with the next
+ * step where they waited (sequence.h).
  *
  * Quirks reproduced on purpose:
  *  - the left exit requires Dave above the map. The right exit accepts any
