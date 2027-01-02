@@ -10,6 +10,8 @@ uint64_t key(unsigned mode, int id, int mask = -1) {
 }
 } // namespace
 
+uint64_t GameScene::tile_key(unsigned mode, int id) { return key(mode, id); }
+
 uint64_t GameScene::explosion_clip(unsigned mode) {
     if (mode >= DATA_MODE_COUNT)
         throw std::invalid_argument("invalid explosion display mode");

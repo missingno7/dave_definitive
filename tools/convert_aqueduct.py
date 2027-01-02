@@ -8,17 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-
-def crystal_strip(source, target):
-    with Image.open(source) as png:
-        crystal = png.convert("RGBA")
-    w, h = crystal.size
-    strip = Image.new("RGBA", (4 * w, h))
-    for frame, y in enumerate((0, -3, 0, 3)):
-        pose = Image.new("RGBA", (w, h))
-        pose.alpha_composite(crystal, (0, y))
-        strip.paste(pose, (frame * w, 0))
-    strip.save(target)
+from aqueduct_effects import STRIPS
 
 
 def brick_edge(source, target, north, side):
@@ -101,8 +91,8 @@ def convert(reference, source, output):
     for color in ("blue", "red"):
         crystal = items[f"vga/pickup/crystal-{color}"]
         path = output / crystal["file"]
-        crystal_strip(path, path)
-        crystal.update(frames=4, periodMs=850, placePhase=True)
+        STRIPS["crystal-" + color]().save(path)
+        crystal.update(frames=16, periodMs=1500, placePhase=True)
         crystal["glow"] = {"x": 8, "y": 7, "radius": 10, "rgb": "70dbff" if color == "blue" else "ff527f",
                            "opacity": 48}
         brick = world + "brick-" + color
@@ -118,6 +108,31 @@ def convert(reference, source, output):
             file = f"vga/brick-{color}-{label}.png"
             brick_edge(output / items[brick]["file"], media / file, north, side)
             variant(brick, label, file, **selector)
+
+    # The game still steps through its four pictures of fire. Each of them shows the same running clip.
+    STRIPS["fire"]().save(media / "fire.png")
+    for step in ("low", "rising", "high", "falling"):
+        items["vga/hazard/fire/" + step].update(file="media/fire.png", frames=24, periodMs=1150)
+
+    def light(name, rgb, reach, opacity, **more):
+        items[name]["light"] = {"rgb": rgb, "reach": reach, "opacity": opacity, **more}
+
+    for step in ("low", "rising", "high", "falling"):
+        light("vga/hazard/fire/" + step, "ff8a2c", 64, 170, y=6, flicker=45)
+        light("vga/hazard/plasma/" + step, "c04bff", 52, 130, flicker=30)
+    for pose in ("front", "left", "back", "right", "shine"):
+        light("vga/pickup/trophy/" + pose, "ffc845", 40, 120)
+    for pickup, rgb in (("crystal-blue", "49b8ff"), ("crystal-red", "ff3f62"), ("pearl", "d070ff"), ("crown", "ffc845"),
+                        ("ring", "ffb060"), ("scepter", "46f08c"), ("pistol", "bcd4ff"), ("jetpack", "ffb060")):
+        light("vga/pickup/" + pickup, rgb, 30, 90)
+    light("vga/effect/explosion", "ffb050", 64, 255, flicker=20)
+    light("vga/tile/moon", "cfe0ff", 64, 140)
+    for name in items:
+        if name.startswith("vga/dave/"):
+            light(name, "d8dcff", 40, 40)
+        # The light of a landscape is the light of the room before it.
+        if name.startswith("vga/layer/landscape"):
+            light(name, "a9b0d6", 1, 255)
 
     unused = {path.relative_to(source).as_posix() for path in (source / "vga").rglob("*.png")} - used
     if unused:

@@ -109,9 +109,9 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
             const auto& a = parts[i].object;
             const auto& b = hd[i].object;
             CHECK(a.id == b.id && a.position == b.position && a.size == b.size && a.asset == b.asset);
-            const bool crystal = real_pack && !PageArt::owns(a.asset) &&
-                                 (std::uint16_t(a.asset) == 47 || std::uint16_t(a.asset) == 49);
-            CHECK((crystal ? !a.animation && b.animation.has_value() : a.animation == b.animation) &&
+            const auto* item = real_pack && !PageArt::owns(a.asset) ? w.scene_pack.replacement(a.asset) : nullptr;
+            const bool moving = item && item->frames.size() > 1;
+            CHECK((moving ? !a.animation && b.animation.has_value() : a.animation == b.animation) &&
                   a.effect_phase == b.effect_phase);
             const bool page = PageArt::owns(a.asset);
             const auto stem = page ? PageArt::stem(a.asset) : std::to_string(std::uint16_t(a.asset));
@@ -121,7 +121,7 @@ void exercise(const fs::path& data, int mode, std::ostream* manifest, const fs::
                 const auto& part = hd[i];
                 const auto source = b.animation ? "clip" : "image";
                 if (a.animation) CHECK(part.frames == 12);
-                if (crystal) CHECK(part.frames == 4);
+                if (moving) CHECK(part.frames == item->frames.size());
                 const bool alternate = part.source == "tile variant";
                 if ((!alternate && part.source != source) || part.tex_width != 8 * a.size.width ||
                     part.tex_height != 8 * a.size.height) {

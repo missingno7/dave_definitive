@@ -3,6 +3,7 @@
 #include "scene.hpp"
 #include "xor_art.hpp"
 #include "backdrops.hpp"
+#include "light.hpp"
 #include "touch.hpp"
 #include <definitive/sdl_name_input.hpp>
 #include "config.hpp"
@@ -46,6 +47,7 @@ struct Window {
     GameScene scene;
     XorArt xor_art;
     Backdrops backdrops;
+    Light light{display.renderer()};
     def::sdl::SceneRenderer sprites{display.renderer()};
     def::sdl::ScenePack scene_pack{sprites};
     std::vector<def::PackLayer> pack_layers;
@@ -122,6 +124,50 @@ struct Window {
             throw std::runtime_error("Cannot save scores");
     }
 
+    // The light a pack gives to the room of this level. Without one the picture stays as it is painted.
+    std::optional<def::Color> room_light() const {
+        const auto mode = session->screen.mode;
+        for (const int layer : {session->state.level.index + 1, 0})
+            if (const auto* item = def::pack_replacement(pack_layers, layer_binding(mode, unsigned(layer))); item && item->light)
+                return item->light->color;
+        return std::nullopt;
+    }
+
+    // Tiles that shine, also the ones a few columns beside the view, and everything that shines and moves.
+    std::vector<Light::Lamp> lamps(const def::SceneSample& world, double seconds) {
+        std::vector<Light::Lamp> result;
+        const auto add = [&](const def::PackItem* item, double x, double y, unsigned seed, double left = 1) {
+            if (!item || !item->light) return false;
+            const auto& lamp = *item->light;
+            auto color = lamp.color;
+            const double wave = .6 * std::sin(seconds * 11.3 + seed * 1.7) + .4 * std::sin(seconds * 23.9 + seed * 2.9);
+            color.a = std::uint8_t(color.a * left * (1. - lamp.flicker * .005 * (1. + wave)));
+            result.push_back({x + lamp.x, y + lamp.y, double(lamp.reach), color});
+            return true;
+        };
+        const auto mode = session->screen.mode;
+        const int first = int(std::floor(world.camera.x / 16)) - 4;
+        for (int column = std::max(0, first); column < std::min<int>(LEVEL_COLS, first + VIEW_COLUMNS + 9); ++column)
+            for (int row = 0; row < LEVEL_ROWS; ++row)
+                add(scene_pack.replacement(GameScene::tile_key(mode, tile_at(column, row))), column * 16., row * 16., unsigned(column * 7 + row));
+        for (const auto& object : world.objects) {
+            if (object.id.slot >= 100) continue;
+            const double x = object.position.x, y = object.position.y - 16;
+            // What is shown once, such as an explosion, goes dark as it ends.
+            const auto& clip = object.animation;
+            const double left = clip && clip->playback == def::Playback::Hold ? 1. - std::clamp(clip->cycles, 0., 1.) : 1.;
+            if (!add(scene_pack.replacement(object.asset), x, y, object.id.slot, left) && clip)
+                add(scene_pack.replacement(clip->clip), x, y, object.id.slot, left);
+        }
+        return result;
+    }
+
+    int tile_at(int column, int row) const {
+        if (const auto shown = scene.tile(column, row)) return *shown;
+        if (column < 0 || column >= LEVEL_COLS || row < 0 || row >= LEVEL_ROWS) return 0;
+        return std::uint8_t(level_live_map(&session->state)[row][column]);
+    }
+
     bool has_pack_art() const { return named_art[session->screen.mode]; }
     def::Filter active_filter() const { return values.hd && has_pack_art() ? values.pack_filter : values.filter; }
 
@@ -132,6 +178,7 @@ struct Window {
         if ((id == "filter" && packed) || (id == "pack_filter" && !packed)) return std::nullopt;
         if (id == "speaker" && game_panel_open(&session->state)) return "Finish Dave's F2 panel first";
         if (id == "pack_artwork" && !has_pack_art()) return "No artwork pack for this adapter";
+        if (id == "lighting" && !(packed && room_light())) return std::nullopt;
         if (id == "pack_sounds" && !session->has_pack_audio()) return "No replacement sounds installed";
         if ((id == "volume" || id == "mute" || id == "directional_sound" || id == "pack_sounds") && !audio.available())
             return "Audio output unavailable";
@@ -226,6 +273,7 @@ struct Window {
         case AppEvent::reset:
             sprites.invalidate();
             backdrops.invalidate();
+            light.invalidate();
             picture.invalidate();
             ui.invalidate();
             dirty = true;
@@ -442,12 +490,35 @@ struct Window {
             const auto glows = values.hd ? scene_pack.glows(world) : def::SceneSample{};
             const auto original = inspection ? world.objects : std::vector<def::PresentedObject>{};
             const auto first = inspection ? inspection->size() : 0;
+            // An inspection lists the draws in the order of the scene, so it does without light.
+            const auto room = pack_art && values.lighting && !inspection ? room_light() : std::nullopt;
+            const auto shining = room ? lamps(world, now) : std::vector<Light::Lamp>{};
             xor_art.prepare(*session, world, sprites, pack_art, values.interpolate);
+            // Fire, crystals and shots give light and do not get any, so they come after it.
+            def::SceneSample bright{world.epoch, world.camera};
+            if (room)
+                std::erase_if(world.objects, [&](const auto& object) {
+                    if (object.id.slot < 2) return false;
+                    const auto* item = scene_pack.replacement(object.asset);
+                    const auto* clip = object.animation ? scene_pack.replacement(object.animation->clip) : nullptr;
+                    if (!(item && item->light) && !(clip && clip->light)) return false;
+                    bright.objects.push_back(object);
+                    return true;
+                });
             if (values.hd)
                 scene_pack.variants(world, [&](unsigned slot) { return scene.cell(slot, p.mode); });
             // The player can overlap the upper border on a warp jump.
             const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
             draw(world, top, 166, true);
+            if (room) {
+                const SDL_FRect field{area.x, area.y + line(16), area.w, float(line(166) - line(16))};
+                def::sdl::with_scene_clip(ren, {r.x, r.y + line(16), r.w, line(166) - line(16)}, [&] {
+                    light.draw(ren, field, world.camera.x, 320, 150, *room, shining, [&](int column, int row) {
+                        return row >= 0 && row < LEVEL_ROWS && session->rules().collision[std::uint8_t(tile_at(column, row))] == ATTR_SOLID;
+                    });
+                });
+                draw(bright, 16, 166, true);
+            }
             if (!glows.objects.empty())
                 sprites.draw_clipped(glows, r, {320, 200}, {r.x, r.y + line(16), r.w, line(166) - line(16)},
                                      active_filter(), false, palette);
