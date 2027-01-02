@@ -10,7 +10,7 @@ namespace client {
 class Backdrops {
     std::map<std::uint64_t, def::sdl::Picture> named_;
 
-    SDL_Texture* load(SDL_Renderer* renderer, std::span<const def::PackLayer> layers, unsigned mode, unsigned id) {
+    SDL_Texture* load(SDL_Renderer* renderer, std::span<const def::PackLayer> layers, unsigned mode, unsigned id, bool sharp) {
         const auto key = layer_binding(mode, id);
         if (const auto found = named_.find(key); found != named_.end())
             return found->second.get();
@@ -24,31 +24,32 @@ class Backdrops {
         def::place_art(w, h, {0, 0, w, h, w, h}, w, h,
                        [&](std::size_t to, int x, int y) { pixels[to] = image.pixel(x, y); });
         auto& picture = named_.try_emplace(key, renderer).first->second;
-        picture.upload(w, h, pixels, def::scaler(def::Filter::Linear), true);
+        picture.upload(w, h, pixels, def::scaler(sharp ? def::Filter::Nearest : def::Filter::Linear), true);
         return picture.get();
     }
 
 public:
     void invalidate() { named_.clear(); }
 
-    void panel(SDL_Renderer* renderer, std::span<const def::PackLayer> layers, unsigned mode, const SDL_FRect& bounds) {
-        auto* glass = load(renderer, layers, mode, panel_layer);
+    void panel(SDL_Renderer* renderer, std::span<const def::PackLayer> layers, unsigned mode, const SDL_FRect& bounds, bool sharp) {
+        auto* glass = load(renderer, layers, mode, panel_layer, sharp);
         if (glass && !SDL_RenderTexture(renderer, glass, nullptr, &bounds))
             throw std::runtime_error(SDL_GetError());
     }
 
     bool draw(SDL_Renderer* renderer, std::span<const def::PackLayer> layers, unsigned mode, int level,
-              double position, const SDL_FRect& area, const SDL_FRect& field) {
-        auto* landscape = level ? load(renderer, layers, mode, level) : nullptr;
+              double position, const SDL_FRect& area, const SDL_FRect& field, bool sharp) {
+        auto* landscape = level ? load(renderer, layers, mode, level, sharp) : nullptr;
         if (!landscape)
-            landscape = load(renderer, layers, mode, 0);
+            landscape = load(renderer, layers, mode, 0, sharp);
         if (!landscape)
             return false;
-        auto* trim = level ? load(renderer, layers, mode, trim_layer) : nullptr;
+        auto* trim = level ? load(renderer, layers, mode, trim_layer, sharp) : nullptr;
         // Reserve ten percent of the landscape for the full scroll range.
         const float width = float(landscape->w), height = float(landscape->h);
         const SDL_FRect src{float(std::clamp(position, 0., 1.)) * width * .1f, height * .05f, width * .9f, height * .9f};
-        if (!SDL_SetRenderDrawColor(renderer, 10, 17, 35, 255) || !SDL_RenderFillRect(renderer, &area) ||
+        const def::Color ground = sharp ? def::Color{0, 0, 0} : def::Color{10, 17, 35};
+        if (!SDL_SetRenderDrawColor(renderer, ground.r, ground.g, ground.b, 255) || !SDL_RenderFillRect(renderer, &area) ||
             !SDL_RenderTexture(renderer, landscape, &src, level ? &field : &area) ||
             (trim && !SDL_RenderTexture(renderer, trim, nullptr, &area)))
             throw std::runtime_error(SDL_GetError());

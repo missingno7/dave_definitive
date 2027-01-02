@@ -162,7 +162,9 @@ if(BUILD_TESTING)
             set_tests_properties(sdl_light PROPERTIES TIMEOUT 90)
             if(DAVE_HD_PACK)
                 add_test(NAME sdl_hd_pack COMMAND page_test "${DAVE_DATA}" --verify-hd "${DAVE_HD_PACK}")
-                set_tests_properties(sdl_hd_pack PROPERTIES TIMEOUT 90 ENVIRONMENT
+                add_test(NAME sdl_hd_light COMMAND light_test "${DAVE_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/packs/light"
+                    "${DAVE_HD_PACK}")
+                set_tests_properties(sdl_hd_pack sdl_hd_light PROPERTIES TIMEOUT 90 ENVIRONMENT
                     "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
             endif()
         endif()

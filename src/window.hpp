@@ -4,6 +4,7 @@
 #include "scene.hpp"
 #include "xor_art.hpp"
 #include "backdrops.hpp"
+#include "dotted_light.hpp"
 #include "touch.hpp"
 #include <definitive/sdl_name_input.hpp>
 #include "config.hpp"
@@ -52,14 +53,15 @@ struct Window {
     def::LightMap light_map;
     def::sdl::Light light{display.renderer()};
     def::sdl::Picture haze{display.renderer()};
+    DottedLight dotted_light{display.renderer()};
     std::vector<def::Lamp> lamps;
     std::vector<std::size_t> shining;
     def::SceneSample bright;
     def::sdl::SceneRenderer sprites{display.renderer()};
     def::sdl::ScenePack scene_pack{sprites};
-    std::vector<def::PackLayer> pack_layers; // the first holds the lamps of the VGA twins for EGA and CGA
+    std::vector<def::PackLayer> pack_layers; // the first holds the twins for EGA and CGA
     std::unique_ptr<def::PackCatalog> faithful_art;
-    std::array<bool, DATA_MODE_COUNT> named_art{};
+    std::array<bool, DATA_MODE_COUNT> named_art{}, twins_made{}, reduced{};
     Input controls;
     TouchControls touch;
     const std::string initials_font = def::sdl::ascii_range(32, 90);
@@ -116,6 +118,8 @@ struct Window {
                 for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
                     named_art[mode] |= item.name.starts_with(prefixes[mode]);
             }
+            // EGA and CGA show the art that was painted for VGA in their own colours.
+            for (const auto mode : {DATA_MODE_CGA, DATA_MODE_EGA}) named_art[mode] |= named_art[DATA_MODE_VGA];
             pack_layers.insert(pack_layers.begin(), adapter_lights(*faithful_art, pack_layers));
             session->pack_sounds(pack_layers);
             scene_pack.use(faithful_art.get(), pack_layers);
@@ -198,12 +202,15 @@ struct Window {
         return {r.x, r.y + top, r.w, bottom - top};
     }
 
-    void lay_light(const def::Box& r, double camera, const def::Color& room) {
+    void lay_light(const def::Box& r, double camera, const def::Color& room, const def::Palette* inks) {
         const auto field = field_of(r);
         const SDL_FRect to{float(field.x), float(field.y), float(field.w), float(field.h)};
         const def::LightMap::View view{camera, 0, 320, 150};
         light_map.spread(view, room, lamps, [&](double x, double y) { return solid(x, y); });
-        def::sdl::with_scene_clip(display.renderer(), field, [&] { light.draw(light_map, view, to); });
+        def::sdl::with_scene_clip(display.renderer(), field, [&] {
+            if (inks) dotted_light.draw(light_map, view, to, *inks, session->screen.mode);
+            else light.draw(light_map, view, to);
+        });
         haze.upload(light_map.columns(), light_map.rows(), light_map.haze(), def::scaler(def::Filter::Linear));
         if (!SDL_SetTextureBlendMode(haze.get(), SDL_BLENDMODE_ADD)) throw std::runtime_error(SDL_GetError());
     }
@@ -242,7 +249,7 @@ struct Window {
         const auto world = scene.sample(0, false);
         collect_lamps(world, presentation_seconds + elapsed);
         find_shining(world);
-        lay_light(r, world.camera.x, *room_light());
+        lay_light(r, world.camera.x, *room_light(), nullptr);
         if (!SDL_SetTextureBlendMode(picture.get(), SDL_BLENDMODE_NONE)) throw std::runtime_error(SDL_GetError());
         for (const auto i : shining) {
             auto object = world.objects[i];
@@ -266,13 +273,28 @@ struct Window {
     }
 
     bool has_pack_art() const { return named_art[session->screen.mode]; }
-    def::Filter active_filter() const { return values.hd && has_pack_art() ? values.pack_filter : values.filter; }
+    // Few colours and their pattern do not go through a filter that mixes new ones.
+    bool few_colors() const { return reduced[session->screen.mode]; }
+    def::Filter active_filter() const {
+        if (!values.hd || !has_pack_art()) return values.filter;
+        return few_colors() ? def::Filter::Nearest : values.pack_filter;
+    }
+
+    void prepare_art() {
+        const auto mode = session->screen.mode;
+        if (!values.hd || mode == DATA_MODE_VGA || twins_made[mode] || !has_pack_art()) return;
+        twins_made[mode] = true;
+        reduced[mode] = add_adapter_art(pack_layers.front(), *faithful_art, std::span(pack_layers).subspan(1), mode,
+                                            session->screen.palettes[mode]);
+        if (reduced[mode]) scene_pack.use(faithful_art.get(), pack_layers);
+    }
 
     static bool reserved(SDL_Scancode code) { return code == SDL_SCANCODE_F12; }
 
     std::optional<std::string_view> available(std::string_view id) const {
         const bool packed = values.hd && has_pack_art();
         if ((id == "filter" && packed) || (id == "pack_filter" && !packed)) return std::nullopt;
+        if (id == "pack_filter" && few_colors()) return "The colours of this adapter stay sharp";
         if (id == "speaker" && game_panel_open(&session->state)) return "Finish Dave's F2 panel first";
         if (id == "pack_artwork" && !has_pack_art()) return "No artwork pack for this adapter";
         if (id == "lighting" && !room_light()) return std::nullopt;
@@ -372,6 +394,7 @@ struct Window {
             backdrops.invalidate();
             light.invalidate();
             haze.invalidate();
+            dotted_light.invalidate();
             picture.invalidate();
             ui.invalidate();
             dirty = true;
@@ -571,7 +594,7 @@ struct Window {
             const SDL_FRect field{area.x, area.y + line(16), area.w, float(line(166) - line(16))};
             const double range = (LEVEL_COLS - VIEW_COLUMNS) * 16.;
             const int level = scene.has_world() ? session->state.level.index + 1 : 0;
-            backdrop = backdrops.draw(ren, pack_layers, p.mode, level, world.camera.x / range, area, field);
+            backdrop = backdrops.draw(ren, pack_layers, p.mode, level, world.camera.x / range, area, field, few_colors());
         }
         if (!backdrop && (!SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255) || !SDL_RenderFillRect(ren, &area)))
             throw std::runtime_error(SDL_GetError());
@@ -614,10 +637,11 @@ struct Window {
             const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
             draw(world, top, 166, true);
             if (room) {
-                lay_light(r, world.camera.x, *room);
+                const bool dotted = pack_art && few_colors();
+                lay_light(r, world.camera.x, *room, dotted ? &palette : nullptr);
                 draw(bright, 16, 166, true);
                 for (const auto& object : bright.objects)
-                    if (object.id.slot >= 100 && !(pack_art && sprites.has_part_replacement(object)))
+                    if (!dotted && object.id.slot >= 100 && !(pack_art && sprites.has_part_replacement(object)))
                         shine(r, object, world.camera.x, [] {});
             }
             if (!glows.objects.empty())
@@ -655,11 +679,12 @@ struct Window {
             const int x = column(p.win_x1 * 8), y = line(p.win_y1 * 8);
             const SDL_FRect bounds{float(r.x + x), float(r.y + y), float(column((p.win_x2 + 1) * 8) - x),
                                    float(line((p.win_y2 + 1) * 8) - y)};
-            backdrops.panel(ren, pack_layers, p.mode, bounds);
+            backdrops.panel(ren, pack_layers, p.mode, bounds, few_colors());
         }
         draw(p.page.overlay, 0, 200);
     }
     void paint_picture(def::Box r) {
+        prepare_art();
         const bool enhanced = (values.interpolate && scene.ready()) || (values.hd && has_pack_art());
         if (dirty && !enhanced) {
             session->colors(rgba);

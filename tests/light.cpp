@@ -103,12 +103,14 @@ void check_full_light(client::Window& w, def::Box area) {
             }
             if (density == 2) w.pack_layers.push_back(std::move(painted));
             else w.pack_layers.back() = std::move(painted);
-            w.named_art[DATA_MODE_VGA] = true;
+            w.pack_layers.front().replacements.clear(); // EGA and CGA reduce the new art
+            w.named_art = {true, true, true};
+            w.twins_made = {};
         }
         w.values.hd = density > 1;
         w.scene_pack.use(w.faithful_art.get(), w.pack_layers);
         w.sprites.invalidate();
-        for (unsigned mode = density > 1 ? DATA_MODE_VGA : 0; mode < DATA_MODE_COUNT; ++mode)
+        for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
             for (const int level : {2, 3, 4, 7})
                 for (const bool smooth : {false, true})
                     for (const auto filter : {def::Filter::Nearest, def::Filter::Linear, def::Filter::PixelArt, def::Filter::Contour}) {
@@ -150,16 +152,48 @@ void check_full_light(client::Window& w, def::Box area) {
     }
 }
 
+// Art that was painted for VGA appears in the colours of the other adapters, with light and without.
+void check_adapters(client::Window& w, def::Box area) {
+    w.values.hd = true;
+    const auto& layer = w.pack_layers.front();
+    for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode) {
+        const auto inks = adapter_inks(w.session->screen.palettes[mode], mode);
+        const auto known = [&](def::Color color) {
+            return std::ranges::any_of(inks, [&](auto ink) { return ink.r == color.r && ink.g == color.g && ink.b == color.b; });
+        };
+        for (const int level : {0, 2, 3, 4, 7}) {
+            enter(w, mode, level, 0);
+            CHECK(w.has_pack_art());
+            const auto plain = draw(w, area, false), lit = draw(w, area, true);
+            CHECK(plain != lit && w.few_colors() == (mode != DATA_MODE_VGA));
+            if (mode == DATA_MODE_VGA) continue;
+            CHECK(std::ranges::all_of(plain, known));
+            CHECK(std::ranges::all_of(lit, known));
+        }
+        if (mode == DATA_MODE_VGA) continue;
+        std::size_t twins = 0;
+        for (const auto& [id, item] : layer.replacements) {
+            const auto* original = w.faithful_art->find(id);
+            CHECK(original && original->width == item.width && original->height == item.height && !item.frames.empty());
+            const int across = item.frames.front()->width() / item.width;
+            if (item.kind != def::PackKind::layer)
+                CHECK(across == 2 && item.frames.front()->width() == 2 * item.width && item.frames.front()->height() == 2 * item.height);
+            ++twins;
+        }
+        CHECK(twins);
+    }
+}
 } // namespace
 
-// light DATA LIGHT
+// light DATA LIGHT [PACK]
 int main(int argc, char** argv) try {
-    CHECK(argc == 3);
+    CHECK(argc == 3 || argc == 4);
     def::sdl::Runtime runtime{SDL_INIT_VIDEO};
     Options opts;
     opts.data = argv[1];
     opts.frames = 100000;
     client::Window plain(opts, {});
+    if (argc == 4) opts.pack_dirs.push_back(argv[3]);
     client::Window w(opts, {argv[2]});
     const def::Box area{0, 0, 640, 400}; // two whole pixels for each one, so all paths draw the same places
     for (auto* window : {&w, &plain}) {
@@ -168,13 +202,16 @@ int main(int argc, char** argv) try {
         window->values.frame_scale = def::FrameScale::stretch;
     }
     CHECK(!w.values.lighting);
-    check_light(w, plain, area);
-    for (const def::Box size : {area, def::Box{0, 0, 800, 600}}) {
-        client::Window fresh(opts, {argv[2]});
-        CHECK(SDL_SetWindowSize(fresh.display.window(), size.w, size.h));
-        fresh.ui.update();
-        fresh.values.frame_scale = def::FrameScale::stretch;
-        check_full_light(fresh, size);
+    if (argc == 4) check_adapters(w, area);
+    else {
+        check_light(w, plain, area);
+        for (const def::Box size : {area, def::Box{0, 0, 800, 600}}) {
+            client::Window fresh(opts, {argv[2]});
+            CHECK(SDL_SetWindowSize(fresh.display.window(), size.w, size.h));
+            fresh.ui.update();
+            fresh.values.frame_scale = def::FrameScale::stretch;
+            check_full_light(fresh, size);
+        }
     }
     return 0;
 } catch (const std::exception& e) {
