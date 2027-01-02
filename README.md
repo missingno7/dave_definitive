@@ -32,7 +32,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The build puts the `light` folder beside the program. Lighting needs it, so keep them together. For Aqueduct HD, put the optional pack in `hd` beside the program and enable Pack artwork in Picture. See the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
+For Aqueduct HD, put the optional pack in `hd` beside the program and enable Pack artwork in Picture. See the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
 
 ## Preview status
 

@@ -8,5 +8,4 @@ screen has wide enough margins. Game files and settings use app-private
 storage.
 
 On Windows, put the two files beside `dave_definitive.exe` or in its `game_data` folder.
-Keep the `light` folder of the build beside the program. Lighting needs it. The engine packager does not add it yet, see the [engine requests](../docs/engine-requests.md).
 See [Aqueduct HD](../art/README.md) for the optional artwork pack.

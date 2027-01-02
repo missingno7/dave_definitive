@@ -185,16 +185,18 @@ void check_adapters(client::Window& w, def::Box area) {
 }
 } // namespace
 
-// light DATA LIGHT [PACK]
+// light DATA [PACK]
 int main(int argc, char** argv) try {
-    CHECK(argc == 3 || argc == 4);
+    CHECK(argc == 2 || argc == 3);
     def::sdl::Runtime runtime{SDL_INIT_VIDEO};
     Options opts;
     opts.data = argv[1];
     opts.frames = 100000;
     client::Window plain(opts, {});
-    if (argc == 4) opts.pack_dirs.push_back(argv[3]);
-    client::Window w(opts, {argv[2]});
+    plain.pack_layers.clear(); // no lamps at all
+    plain.scene_pack.use(plain.faithful_art.get(), plain.pack_layers);
+    if (argc == 3) opts.pack_dirs.push_back(argv[2]);
+    client::Window w(opts, {});
     const def::Box area{0, 0, 640, 400}; // two whole pixels for each one, so all paths draw the same places
     for (auto* window : {&w, &plain}) {
         CHECK(SDL_SetWindowSize(window->display.window(), area.w, area.h));
@@ -202,11 +204,11 @@ int main(int argc, char** argv) try {
         window->values.frame_scale = def::FrameScale::stretch;
     }
     CHECK(!w.values.lighting);
-    if (argc == 4) check_adapters(w, area);
+    if (argc == 3) check_adapters(w, area);
     else {
         check_light(w, plain, area);
         for (const def::Box size : {area, def::Box{0, 0, 800, 600}}) {
-            client::Window fresh(opts, {argv[2]});
+            client::Window fresh(opts, {});
             CHECK(SDL_SetWindowSize(fresh.display.window(), size.w, size.h));
             fresh.ui.update();
             fresh.values.frame_scale = def::FrameScale::stretch;

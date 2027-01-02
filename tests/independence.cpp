@@ -139,7 +139,7 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
     if (variant.packed)
         require(w.has_pack_art() && w.session->has_pack_audio(), "Generated pack replacements missing");
     w.values.muted = variant.muted;
-    require(!variant.lit || def::pack_room_light(w.pack_layers, layer_binding(DATA_MODE_VGA, 0)), "The light layer is not beside the test");
+    require(!variant.lit || def::pack_room_light(w.pack_layers, layer_binding(DATA_MODE_VGA, 0)), "The program has no lamps");
     w.values.lighting = variant.lit;
     w.display.set_vsync(false);
     w.display.set_window_size(320, 240);

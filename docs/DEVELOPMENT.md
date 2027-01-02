@@ -27,13 +27,13 @@ The desktop default is the original indexed VGA picture at 4:3 with Fit scaling 
 
 The session can step without applying visual commands. The headless player uses that path unless a frame dump was requested. The window lays out the picture, system menu and initials grid before input. The enhanced renderer uses the engine's pixel placement for texture import and native actor masks.
 
-Two packs are loaded from beside the executable when they are there: `light/pack.json`, then `hd/pack.json` over it. A damaged one is skipped. Use `--pack DIR` to add explicit layers after them. The Picture and Sound pages control pack artwork and replacement sounds. Pack artwork defaults to the Linear filter.
+Install a pack beside the executable as `hd/pack.json`. A damaged installed pack is skipped. Use `--pack DIR` to add explicit layers after the installed pack. The Picture and Sound pages control pack artwork and replacement sounds. Pack artwork defaults to the Linear filter.
 
 Run `--export-pack DIR` to make a private reference catalog. Each declaration has a stable name, such as `vga/pickup/crystal-blue`, and the corresponding logical bounds. Run `--check-pack DIR` before using or sharing a pack. The scene composes native XOR and partial-mask sprites over indexed art. An overlap with a replacement uses a cutout.
 
 ### Light
 
-`packs/light` is a layer of our own with lamps and a room light and no picture. The build copies it to `light` beside the executable. An Android package does not contain it. Lighting in the Picture page is off at the start and then works in all three display modes, with the original graphics and with painted ones. A pack above it can change a lamp or put it out with `"light": "none"`.
+`packs/light/pack.json` is a layer of our own with lamps and a room light and no picture. The build puts its text into the program, so it is there on every platform and lies below the packs of the player. Lighting in the Picture page is off at the start and then works in all three display modes, with the original graphics and with painted ones. A pack above it can change a lamp or put it out with `"light": "none"`.
 
 Fire, plasma, pickups, the moon, explosions and Dave carry lamps. Solid cells dim the light and cast shadows. Light changes only the brightness and the tint of a place. The image filter and the density of a pack stay as they are, and a fully lit place without glow equals the unlit picture in every pixel. The original picture is therefore filtered as a whole and the light is laid over it. What shines is drawn again over the light. An original tile has a black ground, so the glow of the air is added over it once more, or it would be a dark square. A tile behind Dave or a monster stays in the light of the room. XOR actors are composed with the unlit background first and lit together with it, so their colors do not change. The corridor between the levels and the ending publish no scene and stay unlit.
 

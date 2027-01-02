@@ -52,14 +52,13 @@ struct Window {
     Backdrops backdrops;
     def::LightMap light_map;
     def::sdl::Light light{display.renderer()};
-    def::sdl::Picture haze{display.renderer()};
     DottedLight dotted_light{display.renderer()};
     std::vector<def::Lamp> lamps;
     std::vector<std::size_t> shining;
     def::SceneSample bright;
     def::sdl::SceneRenderer sprites{display.renderer()};
     def::sdl::ScenePack scene_pack{sprites};
-    std::vector<def::PackLayer> pack_layers; // the first holds the twins for EGA and CGA
+    std::vector<def::PackLayer> pack_layers; // the twins for EGA and CGA, our lamps, then the packs of the player
     std::unique_ptr<def::PackCatalog> faithful_art;
     std::array<bool, DATA_MODE_COUNT> named_art{}, twins_made{}, reduced{};
     Input controls;
@@ -74,16 +73,7 @@ struct Window {
     def::Box picture_bounds{};
     bool quit{}, dirty{true}, skip_delta{};
 
-    // Beside the program lie a layer that only lights the original game and a pack of the player.
-    static std::vector<fs::path> installed_layers() {
-        std::vector<fs::path> found;
-        std::error_code error;
-        if (const auto light = def::sdl::base_path() / "light"; fs::exists(light / "pack.json", error)) found.push_back(light);
-        if (auto pack = def::sdl::installed_pack()) found.push_back(std::move(*pack));
-        return found;
-    }
-
-    explicit Window(const Options& options, const std::vector<fs::path>& installed = installed_layers(),
+    explicit Window(const Options& options, std::optional<fs::path> installed = def::sdl::installed_pack(),
                     const fs::path& settings_file = {})
         : opt(options), persist(opt.frames == UINT64_MAX),
           prefs(persist ? def::sdl::preferences("Definitive", "Dave") : fs::path{}),
@@ -102,30 +92,28 @@ struct Window {
         session = std::make_unique<Session>(opt.data, values.native, (persist ? prefs : opt.data) / "DSCORES.DAV",
                                             audio.available());
         const auto& pack_dirs = opt.pack_dirs;
-        if (!installed.empty() || !pack_dirs.empty()) {
-            faithful_art = std::make_unique<def::PackCatalog>(dave_pack(*session, true));
-            for (const auto& folder : installed)
-                if (std::ranges::none_of(pack_dirs, [&](const auto& dir) {
-                        std::error_code error;
-                        return fs::equivalent(dir, folder, error);
-                    }))
-                    def::sdl::append_optional_pack(pack_layers, *faithful_art, folder, "unknown name");
-            def::sdl::append_pack_layers(pack_layers, *faithful_art, pack_dirs, "unknown name");
-            constexpr std::string_view prefixes[]{"cga/", "ega/", "vga/"};
-            for (const auto& [id, item] : faithful_art->items()) {
-                if (!def::pack_replacement(pack_layers, id))
-                    continue;
-                for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
-                    named_art[mode] |= item.name.starts_with(prefixes[mode]);
-            }
-            // EGA and CGA show the art that was painted for VGA in their own colours.
-            for (const auto mode : {DATA_MODE_CGA, DATA_MODE_EGA}) named_art[mode] |= named_art[DATA_MODE_VGA];
-            pack_layers.insert(pack_layers.begin(), adapter_lights(*faithful_art, pack_layers));
-            session->pack_sounds(pack_layers);
-            scene_pack.use(faithful_art.get(), pack_layers);
-            values.hd |= !pack_dirs.empty();
-            values.pack_sounds |= !pack_dirs.empty();
+        faithful_art = std::make_unique<def::PackCatalog>(dave_pack(*session, true));
+        pack_layers.push_back(def::load_built_in_pack(*faithful_art, lamps_manifest));
+        if (installed && std::ranges::none_of(pack_dirs, [&](const auto& dir) {
+                std::error_code error;
+                return fs::equivalent(dir, *installed, error);
+            }))
+            def::sdl::append_optional_pack(pack_layers, *faithful_art, *installed, "unknown name");
+        def::sdl::append_pack_layers(pack_layers, *faithful_art, pack_dirs, "unknown name");
+        constexpr std::string_view prefixes[]{"cga/", "ega/", "vga/"};
+        for (const auto& [id, item] : faithful_art->items()) {
+            if (!def::pack_replacement(pack_layers, id))
+                continue;
+            for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
+                named_art[mode] |= item.name.starts_with(prefixes[mode]);
         }
+        // EGA and CGA show the art that was painted for VGA in their own colours.
+        for (const auto mode : {DATA_MODE_CGA, DATA_MODE_EGA}) named_art[mode] |= named_art[DATA_MODE_VGA];
+        pack_layers.insert(pack_layers.begin(), adapter_lights(*faithful_art, pack_layers));
+        session->pack_sounds(pack_layers);
+        scene_pack.use(faithful_art.get(), pack_layers);
+        values.hd |= !pack_dirs.empty();
+        values.pack_sounds |= !pack_dirs.empty();
         if (values.fullscreen && !def::sdl::fixed_display())
             changed("fullscreen");
         else update_layout();
@@ -211,8 +199,6 @@ struct Window {
             if (inks) dotted_light.draw(light_map, view, to, *inks, session->screen.mode);
             else light.draw(light_map, view, to);
         });
-        haze.upload(light_map.columns(), light_map.rows(), light_map.haze(), def::scaler(def::Filter::Linear));
-        if (!SDL_SetTextureBlendMode(haze.get(), SDL_BLENDMODE_ADD)) throw std::runtime_error(SDL_GetError());
     }
 
     // Draws the original picture of one shining object over the light and the glow of the air over that. The black
@@ -224,22 +210,11 @@ struct Window {
         const int right = int(std::round((x + object.size.width) * sx));
         const int bottom = int(std::round((object.position.y + object.size.height) * sy));
         const auto field = field_of(r);
-        const double ux = field.w / 320., uy = field.h / 150.;
-        // Only the cells under the object and one around them: a renderer without a graphics card works through all it gets.
-        const auto cells = [&](double from, double size, double offset, int count) {
-            const int first = std::clamp(int(std::floor((from - offset) / light_map.cell())) - 1, 0, count - 1);
-            return std::pair{first, std::clamp(int(std::ceil((from + size - offset) / light_map.cell())) + 1, first + 1, count) - first};
-        };
-        const auto [column, columns] = cells(x, object.size.width, light_map.offset_x(), light_map.columns());
-        const auto [row, rows] = cells(object.position.y - 16, object.size.height, light_map.offset_y(), light_map.rows());
-        const double cx = light_map.cell() * ux, cy = light_map.cell() * uy;
-        const SDL_FRect part{float(column), float(row), float(columns), float(rows)};
-        const SDL_FRect place{float(field.x + light_map.offset_x() * ux + column * cx), float(field.y + light_map.offset_y() * uy + row * cy),
-                              float(columns * cx), float(rows * cy)};
+        const SDL_FRect to{float(field.x), float(field.y), float(field.w), float(field.h)};
         def::sdl::with_scene_clip(display.renderer(), field, [&] {
             def::sdl::with_scene_clip(display.renderer(), {r.x + left, r.y + top, right - left, bottom - top}, [&] {
                 draw();
-                if (!SDL_RenderTexture(display.renderer(), haze.get(), &part, &place)) throw std::runtime_error(SDL_GetError());
+                light.draw_haze(light_map, {camera, 0, 320, 150}, to);
             });
         });
     }
@@ -297,7 +272,6 @@ struct Window {
         if (id == "pack_filter" && few_colors()) return "The colours of this adapter stay sharp";
         if (id == "speaker" && game_panel_open(&session->state)) return "Finish Dave's F2 panel first";
         if (id == "pack_artwork" && !has_pack_art()) return "No artwork pack for this adapter";
-        if (id == "lighting" && !room_light()) return std::nullopt;
         if (id == "pack_sounds" && !session->has_pack_audio()) return "No replacement sounds installed";
         if ((id == "volume" || id == "mute" || id == "directional_sound" || id == "pack_sounds") && !audio.available())
             return "Audio output unavailable";
@@ -393,7 +367,6 @@ struct Window {
             sprites.invalidate();
             backdrops.invalidate();
             light.invalidate();
-            haze.invalidate();
             dotted_light.invalidate();
             picture.invalidate();
             ui.invalidate();

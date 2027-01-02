@@ -1,0 +1,4 @@
+// Generated from packs/light/pack.json.
+#include "pack.hpp"
+
+extern const std::string_view lamps_manifest = R"json(@DAVE_LAMPS@)json";

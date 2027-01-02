@@ -114,7 +114,7 @@ def convert(reference, source, output):
     for step in ("low", "rising", "high", "falling"):
         items["vga/hazard/fire/" + step].update(file="media/fire.png", frames=24, periodMs=1150)
 
-    # The lamps are those of the light layer beside the game. Only the room is a little brighter before the paintings.
+    # The lamps are those built into the game. Only the room is a little brighter before the paintings.
     for name in items:
         if name.startswith("vga/layer/landscape"):
             items[name]["roomLight"] = "a9b0d6"
