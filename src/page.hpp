@@ -1,5 +1,6 @@
 #pragma once
 #include <definitive/scene.hpp>
+#include <definitive/overlay.hpp>
 #include <definitive/media.hpp>
 #include <string>
 
@@ -12,6 +13,7 @@ struct PageArt {
     def::SceneSample hud, tiles, overlay;
     std::uint64_t epoch{};
     bool window{};
+    def::Box panel{}; // the last text window over the field of play, also while a prompt below it is open
 
     void reset();
     void status(const present&, int set, int frame, int id, int x, int y);

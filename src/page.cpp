@@ -28,6 +28,7 @@ Key PageArt::key(Kind kind, unsigned mode, unsigned id) {
 
 void PageArt::reset() {
     window = false;
+    panel = {};
     ++epoch;
     for (auto* layer : {&hud, &tiles, &overlay}) {
         layer->epoch = epoch;

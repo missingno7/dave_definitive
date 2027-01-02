@@ -192,6 +192,15 @@ struct Window {
         return {r.x, r.y + top, r.w, bottom - top};
     }
 
+    // Where the last text window over the field lies on the output.
+    def::Box panel_of(const def::Box& r) const {
+        const auto& panel = session->screen.page.panel;
+        const auto column = [&](int x) { return int(std::round(x * r.w / 320.)); };
+        const auto line = [&](int y) { return int(std::round(y * r.h / 200.)); };
+        const int x = column(panel.x), y = line(panel.y);
+        return {r.x + x, r.y + y, column(panel.x + panel.w) - x, line(panel.y + panel.h) - y};
+    }
+
     void lay_light(const def::Box& r, double camera, const def::Color& room, const def::Palette* inks) {
         const auto field = field_of(r);
         const SDL_FRect to{float(field.x), float(field.y), float(field.w), float(field.h)};
@@ -222,6 +231,10 @@ struct Window {
         });
     }
 
+    void draw_original(const SDL_FRect& dst) {
+        if (!SDL_RenderTexture(display.renderer(), picture.get(), nullptr, &dst)) throw std::runtime_error(SDL_GetError());
+    }
+
     // Light over the original picture, which went through the image filter as a whole.
     void light_picture(const def::Box& r, const SDL_FRect& dst) {
         const auto world = scene.sample(0, false);
@@ -233,9 +246,11 @@ struct Window {
             auto object = world.objects[i];
             if (session->screen.mode != DATA_MODE_VGA) object.position.x = 2 * std::floor(object.position.x / 2);
             shine(r, object, world.camera.x, [&] {
-                if (!SDL_RenderTexture(display.renderer(), picture.get(), nullptr, &dst)) throw std::runtime_error(SDL_GetError());
+                draw_original(dst);
             });
         }
+        // A text window lies over the world and keeps its own brightness.
+        def::sdl::with_scene_clip(display.renderer(), panel_of(r), [&] { draw_original(dst); });
     }
 
     // The image of a cell, from the map where the view does not reach.
@@ -650,12 +665,9 @@ struct Window {
         }
         // The DOS window clears its interior by writing opaque spaces. A
         // transparent font needs a single backing surface below all glyphs.
-        if (pack_art && p.page.window) {
-            const auto column = [&](int x) { return int(std::round(x * r.w / 320.)); };
-            const int x = column(p.win_x1 * 8), y = line(p.win_y1 * 8);
-            const SDL_FRect bounds{float(r.x + x), float(r.y + y), float(column((p.win_x2 + 1) * 8) - x),
-                                   float(line((p.win_y2 + 1) * 8) - y)};
-            backdrops.panel(ren, pack_layers, p.mode, bounds, few_colors());
+        if (pack_art && p.page.panel.w) {
+            const auto panel = panel_of(r);
+            backdrops.panel(ren, pack_layers, p.mode, {float(panel.x), float(panel.y), float(panel.w), float(panel.h)}, few_colors());
         }
         draw(p.page.overlay, 0, 200);
     }
@@ -676,10 +688,11 @@ struct Window {
             throw std::runtime_error(SDL_GetError());
         if (enhanced)
             render_level(r);
-        else if (!SDL_RenderTexture(ren, picture.get(), nullptr, &dst))
-            throw std::runtime_error(SDL_GetError());
-        else if (values.lighting && scene.has_world() && room_light())
-            light_picture(r, dst);
+        else {
+            draw_original(dst);
+            if (values.lighting && scene.has_world() && room_light())
+                light_picture(r, dst);
+        }
     }
 
     def::Box draw_picture(def::Box area) {

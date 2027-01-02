@@ -332,6 +332,8 @@ int present_window(struct present* p, int x1, int y1, int x2, int y2) {
     // A bottom prompt leaves animated world tiles running. Help panels
     // own their embedded tile draws until the next level view.
     p->page.window = y1 * 8 < 166;
+    if (p->page.window)
+        p->page.panel = {x1 * 8, y1 * 8, (x2 + 1 - x1) * 8, (y2 + 1 - y1) * 8};
     std::erase_if(p->page.overlay.objects, [&](const auto& obj) {
         return obj.position.x >= x1 * 8 && obj.position.y >= y1 * 8 &&
                obj.position.x + obj.size.width <= (x2 + 1) * 8 &&
@@ -510,6 +512,7 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
         if (!out || c < 0 || c >= out->n_views || c >= OUTPUT_MAX_VIEWS || b < 0 || b > 80)
             return 0;
         p->page.window = false;
+        p->page.panel = {};
         p->page.tiles.objects.clear();
         p->page.overlay.objects.clear();
         for (int row = 0; row < LEVEL_ROWS; row++)

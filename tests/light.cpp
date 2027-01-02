@@ -75,6 +75,41 @@ void check_light(client::Window& w, client::Window& plain_window, def::Box area)
         }
 }
 
+// Help, prompts and the high scores lie over the world. Light around them must not reach the text.
+void check_windows(client::Window& w, def::Box area) {
+    const auto step = [&](int key) {
+        frame_input input{};
+        input.dir = DIR_NONE;
+        input.key = int16_t(key);
+        w.session->step(input, false);
+        w.session->apply_picture();
+        w.publish();
+    };
+    const auto check = [&] {
+        const auto panel = w.panel_of(area);
+        CHECK(w.scene.has_world() && panel.w > area.w / 4 && panel.h >= line(40, area));
+        const auto plain = draw(w, area, false), lit = draw(w, area, true);
+        CHECK(plain != lit);
+        for (int y = 0; y < area.h; ++y)
+            for (int x = 0; x < area.w; ++x)
+                CHECK(!panel.contains(x, y) || plain[std::size_t(y) * area.w + x] == lit[std::size_t(y) * area.w + x]);
+    };
+    for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode) {
+        for (const int key : {SCAN_F1, SCAN_F3, SCAN_F9, SCAN_ESC}) {
+            enter(w, mode, 2, 0);
+            for (int i = 0; i < 4; ++i) step(i ? 0 : key << 8);
+            check();
+        }
+        // The prompt for the initials opens a second window under the table.
+        enter(w, mode, 0, 0);
+        w.session->state.score = 90000;
+        w.session->state.game_over = 1;
+        for (int i = 0; i < 100 && !w.entering_initials(); ++i) step(0);
+        CHECK(w.entering_initials());
+        check();
+    }
+}
+
 // Full light without glow must not change a single pixel, whatever filter and art the player has chosen.
 void check_full_light(client::Window& w, def::Box area) {
     for (auto& layer : w.pack_layers) {
@@ -223,6 +258,7 @@ int main(int argc, char** argv) try {
     if (argc == 3) check_adapters(w, area);
     else {
         check_light(w, plain, area);
+        check_windows(w, area);
         for (const def::Box size : {area, def::Box{0, 0, 800, 600}}) {
             client::Window fresh(opts, {});
             CHECK(SDL_SetWindowSize(fresh.display.window(), size.w, size.h));
