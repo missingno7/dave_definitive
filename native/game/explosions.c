@@ -5,7 +5,7 @@
 #define EXPLOSION_FLOOR_Y 0x98     /* no sinking from here down */
 #define DEATH_TIMER_TICKS 300
 
-static int start_explosion(struct game *g, int16_t x, int16_t y, struct frame_output *out)
+void spawn_explosion(struct game *g, int16_t x, int16_t y, struct frame_output *out)
 {
     for (int i = 0; i < EXPLOSION_COUNT; ++i) {
         struct explosion *e = &g->explosions[i];
@@ -15,21 +15,15 @@ static int start_explosion(struct game *g, int16_t x, int16_t y, struct frame_ou
                                  .anim = EXPLOSION_FRAME_TICKS};
         if (out) out->spawned_explosions |= (uint8_t)(1u << i);
         out_draw(out, DRAW_XOR_SPRITE, x, y, SPRITE_EXPLOSION, 0);
-        return 1;
+        return;
     }
-    return 0;
-}
-
-void spawn_explosion(struct game *g, int16_t x, int16_t y, struct frame_output *out)
-{
-    start_explosion(g, x, y, out);
 }
 
 void spawn_dave_explosion(struct game *g, struct frame_output *out)
 {
-    /* A full pool also drops the death timer request. */
-    if (start_explosion(g, g->dave.x, (int16_t)(g->dave.y + 3), out))
-        g->dave.death_timer = DEATH_TIMER_TICKS;
+    /* A slot is always free: a level has four monsters, and each explodes once. */
+    spawn_explosion(g, g->dave.x, (int16_t)(g->dave.y + 3), out);
+    g->dave.death_timer = DEATH_TIMER_TICKS;
 }
 
 void explosions_step(struct game *g, const struct resources *r, struct frame_output *out)

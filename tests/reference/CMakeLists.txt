@@ -1,22 +1,20 @@
 # Only tests can link to the independent C renderer and original app.
 set(port "${DAVE_RECON}/port")
-add_executable(native_steps "${port}/tests/game_step.c")
-target_link_libraries(native_steps PRIVATE dave_game)
-add_test(NAME native_steps COMMAND native_steps)
 add_executable(speaker_sound "${port}/tests/sound_test.c" "${PROJECT_SOURCE_DIR}/native/present/sound.cpp")
 target_include_directories(speaker_sound PRIVATE "${port}/present")
 target_compile_definitions(speaker_sound PRIVATE DAVE_SOUND_TEST)
 target_link_libraries(speaker_sound PRIVATE dave_data def::engine)
 add_test(NAME speaker_sound COMMAND speaker_sound)
-# The renderer's own test runs with the structures of its own checkout.
+# The tests of the other checkout run with its own structures.
 file(GLOB reference_game CONFIGURE_DEPENDS "${port}/game/*.c")
 add_executable(present_pixels "${port}/tests/present_test.c" "${port}/present/present.c" ${reference_game})
 target_include_directories(present_pixels PRIVATE "${port}/game" "${port}/data" "${port}/present")
 add_test(NAME present_pixels COMMAND present_pixels)
 if(DAVE_SDL)
     add_executable(platform_test "${port}/platform/platform_test.c"
-        "${port}/platform/keyboard.c" "${port}/platform/config.c")
-    target_link_libraries(platform_test PRIVATE dave_platform SDL3::SDL3)
+        "${port}/platform/keyboard.c" "${port}/platform/config.c" "${port}/platform/input_map.c" ${reference_game})
+    target_include_directories(platform_test PRIVATE "${port}/game")
+    target_link_libraries(platform_test PRIVATE SDL3::SDL3)
     add_test(NAME platform_input_config COMMAND platform_test "${CMAKE_CURRENT_BINARY_DIR}/platform-test.cfg")
     if(WIN32)
         add_custom_command(TARGET platform_test POST_BUILD COMMAND ${CMAKE_COMMAND} -E

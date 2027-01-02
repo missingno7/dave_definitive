@@ -1,10 +1,10 @@
 #include "input_map.h"
 
 void input_from_keyboard(struct frame_input *in, const uint8_t key_down[128],
-                         const struct input_settings *s)
+                         const uint8_t keys[BIND_COUNT])
 {
     int dx = 0, dy = 0;
-#define DOWN(b) (key_down[s->keys[b] & 0x7F] != 0)
+#define DOWN(b) (key_down[keys[b] & 0x7F] != 0)
     if (DOWN(BIND_N)) dy = -1;
     if (DOWN(BIND_E)) dx = 1;
     if (DOWN(BIND_S)) dy = 1;

@@ -17,7 +17,7 @@
  *    map 31 bytes are variables of the running program. They keep their
  *    initial value here.
  *  - wait_for_input animates the level tiles 20 times per blink, so the
- *    animation state after it depends on when the input came (state-model D2).
+ *    animation state after it depends on when the input came.
  */
 #include <string.h>
 #include "sequence.h"
@@ -65,9 +65,8 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
         g->shots[i].active = 0;
     g->anim.size = 0;
 
-    /* the live map is the level's record as it stands (D8: edits that escaped
-     * a restore persist, N2-6); g_tiles gets its copy at the END of the
-     * original load_level, after the animated tiles are scanned */
+    /* the live map is the level's record as it stands: edits that escaped
+     * a restore persist (N2-6) */
     int8_t (*live)[LEVEL_COLS] = level_live_map(g);
 
     /* animated tiles, in map order, each with a random start frame */
@@ -101,7 +100,7 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
         m->anim_frame = rng_scaled(g, 3);
         m->move_count = MONSTER_MOVE_TICKS;
         m->fire_count = m->reload;
-        m->shown_frame = 0;            /* g_monsters.sprite = frame 0 of this level (D3) */
+        m->shown_frame = 0;            /* g_monsters.sprite = frame 0 of this level */
     }
 
     /* movmem(g_level, g_tiles, 1000): back up the live record */
@@ -163,7 +162,7 @@ void redraw_screen(struct game *g, struct frame_input *input, struct frame_outpu
         update_score(g, 0, out);
         draw_level_number(g, out);
         out_level_view(out, g);
-        dave_set_pose(g, POSE_FRONT, 0, out);
+        dave_set_pose(out, POSE_FRONT, 0);
         for (int i = 0; i < MONSTER_COUNT; i++)
             if (g->monsters[i].active)
                 g->monsters[i].shown_frame = 0;   /* g_monsters.sprite reset to frame 0 */

@@ -64,10 +64,18 @@ void player_update_jetpack(struct game *g, struct frame_output *out);
 void player_handle_death(struct game *g, const struct resources *r,
                                       struct frame_input *input, struct frame_output *out);
 
-/* Dave's sprite choice (g_dave_sprite / g_dave_mask = pose, frame; D3):
- * sets game.dave.pose and emits DRAW_SET_DAVE_SPRITE. Every module that
- * picks Dave's sprite goes through it (player.c, level.c, transitions.c). */
-void dave_set_pose(struct game *g, int pose, int frame, struct frame_output *out);
+/* What Dave looks like. The numbers are sets of the original's g_sprite_sets
+ * (mask = set + 1). The still poses have tables of their own. */
+enum dave_pose {
+    POSE_FRONT = -1, POSE_JUMP_LEFT = -2, POSE_JUMP_RIGHT = -3,
+    POSE_JET_RIGHT = 3, POSE_JET_LEFT = 5, POSE_CLIMB = 7,
+    POSE_WALK_LEFT = 9, POSE_WALK_RIGHT = 11
+};
 
+/* Choose the sprite that the next DRAW_DAVE shows. */
+static inline void dave_set_pose(struct frame_output *out, enum dave_pose pose, int frame)
+{
+    out_draw(out, DRAW_SET_DAVE_SPRITE, pose, frame, 0, 0);
+}
 
 #endif

@@ -1,14 +1,14 @@
 /*
- * What one game step produces besides the new state (state-model.md D1):
- * the ordered list of draw commands and the sound requests, exactly in the
- * order the original issued the corresponding calls. The game layer never
- * draws or plays anything itself; port/present applies draw commands to its
- * persistent logical framebuffer, and the sound scheduler consumes requests.
+ * What one game step produces besides the new state: the ordered list of draw
+ * commands and the sound requests, exactly in the order the original issued
+ * the corresponding calls. The game layer never draws or plays anything
+ * itself. src/present.cpp applies the commands to the indexed picture, and
+ * the sound player consumes the requests.
  *
  * Commands are LOGICAL: sprites are named by (set, index) into the original
- * per-mode sprite tables, not by a mode-specific id (D3); the presentation
- * layer resolves them for the selected video mode. Each op documents the
- * original routine it mirrors and the meaning of its arguments.
+ * per-mode sprite tables. The presentation resolves them for the selected
+ * video mode. Each op documents the original routine it mirrors and the
+ * meaning of its arguments.
  */
 #ifndef DAVE_OUTPUT_H
 #define DAVE_OUTPUT_H
@@ -22,20 +22,13 @@ enum draw_op {
     DRAW_XOR_SPRITE = 2,  /* xor_sprite(x, y, sprite) (DAVE.C -> DrawXor{CGA,EGA,VGA}): XOR-blit,
                              so the same command both draws and erases. a = x, b = y (view
                              pixels), c = sprite set (enum sprite_set), d = index in the set */
-    /* Further ops are added with the subsystem that first needs them; each
-     * must name its original routine (C function or asm proc) and arguments. */
-
-    /* --- world (N3): collisions, items, levels, warps, attract mode --- */
     DRAW_PIC = 20,        /* draw_tile(x, y, tile) -> DrawPic*: a = x px, b = y px,
                              c = enum pic_table, d = index (digits, title animation) */
     DRAW_ERASE_DAVE = 22, /* erase_dave(): restore the background saved under Dave */
     DRAW_DAVE = 23,       /* draw_dave(): a = x, b = y; save-under, then Dave's current sprite
                              (the last DRAW_SET_DAVE_SPRITE) */
-    DRAW_SET_DAVE_SPRITE = 24, /* g_dave_sprite/g_dave_mask assignment (presentation, D3):
-                             a = sprite set of the image (mask = set a + 1), b = frame;
-                             a = -1: the front-facing pose g_spr_dave_front/g_mask_dave_front;
-                             a = -2 / -3: g_spr_jump_left / g_spr_jump_right (+ their masks).
-                             Emitted together with game.dave.pose by dave_set_pose (player.c) */
+    DRAW_SET_DAVE_SPRITE = 24, /* g_dave_sprite/g_dave_mask assignment: a = enum dave_pose
+                             (player.h), b = frame 0..3 of an animated pose */
     DRAW_LEVEL_VIEW = 25, /* DrawLevelView(): a = level index, b = scroll column (diagnostic);
                              c indexes frame_output.views, the 20x10 tiles at the call. Later calls in the
                              same step can edit the live map (e.g. pick_up_items). */
@@ -172,7 +165,7 @@ enum sound_control {
                              until SoundPtr is empty; sound_busy supplies completion */
 };
 
-/* Logical sprite names for DRAW_XOR_SPRITE (D3): (set, index) resolved per
+/* Logical sprite names for DRAW_XOR_SPRITE: (set, index) resolved per
  * video mode by the presentation layer.
  *   0..12           = row of g_sprite_sets[13][3][4]; index = frame 0..3,
  *                     id = g_sprite_sets[set][mode][index]
@@ -188,7 +181,7 @@ enum sprite_set {
     SPRITE_SHOT_B0 = 13,      /* g_spr_shot_b0: kind-1 (Dave's) shot, dir 0 */
     SPRITE_SHOT_B1 = 14,      /* g_spr_shot_b1: kind-1 (Dave's) shot, dir != 0 */
     SPRITE_MONSTER = 15,      /* per-level monster frames (move_monsters, redraw_screen, load_level) */
-    /* world (N3): status bar and warp tube */
+    /* status bar and warp tube */
     SPRITE_STATUS = 16,       /* g_status_tiles[mode * g_status_row_len + index]: 0 jetpack,
                                  1 gun, 2..4 labels, 5 trophy ("go thru the door"), 6 life */
     SPRITE_WARP_LEFT = 17,    /* g_spr_warp_left[mode] (index 0) */
@@ -213,9 +206,7 @@ struct draw_cmd {
 #define OUTPUT_MAX_SCORE_ROWS (2 * SCORE_ENTRIES)
 
 struct frame_output {
-    uint16_t retraces;    /* vertical retraces the original waited for during this
-                             call (WaitVBL count); explicit so the per-retrace
-                             restructuring (state-model.md D2) stays mechanical */
+    uint16_t retraces;    /* vertical retraces the original waited for (WaitVBL calls) */
     uint16_t idle_retraces; /* elapsed frames in BIOS/sound waits; not WaitVBL calls */
     uint8_t key_taken, keyboard_flush, player_input_read, reset_mouse;
     uint8_t quit_requested, scores_dirty, settings_changed;
@@ -233,11 +224,6 @@ struct frame_output {
     uint8_t visual_mode;
     DefSoundOrigin sources[OUTPUT_MAX_SOUNDS];
 };
-
-static inline void out_reset_draws(struct frame_output *o)
-{
-    o->n_draws = o->n_views = o->n_score_rows = 0;
-}
 
 static inline void out_draw(struct frame_output *o, uint8_t op, int a, int b, int c, int d)
 {

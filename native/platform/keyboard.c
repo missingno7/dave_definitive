@@ -101,9 +101,7 @@ void keyboard_key(struct keyboard *keyboard, SDL_Scancode code, bool down, SDL_K
 void keyboard_sample(const struct keyboard *keyboard, const struct settings *settings,
                      struct frame_input *input)
 {
-    struct input_settings mapping = {.device = DEVICE_KEYBOARD};
-    memcpy(mapping.keys, settings->keys, sizeof mapping.keys);
-    input_from_keyboard(input, keyboard->down, &mapping);
+    input_from_keyboard(input, keyboard->down, settings->keys);
     input->key = (int16_t)keyboard->pending;
     input->escape_down = keyboard->down[SCAN_ESC];
     for (int scan = 1; scan < 128; scan++)

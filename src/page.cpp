@@ -1,7 +1,6 @@
 #include "page.hpp"
 #include "present.h"
 #include <algorithm>
-#include <stdexcept>
 
 namespace {
 using Kind = PageArt::Kind;
@@ -43,12 +42,12 @@ void PageArt::status(const present& p, int set, int frame, int id, int x, int y)
     const auto kind = warp ? Kind::Warp : bar ? Kind::Fuel : Kind::Status;
     // The pre-shifted bar variants all encode the same two lit columns.
     const auto slot = 2000u + unsigned(set) * 4096 + unsigned(frame) * 400 + unsigned(x);
-    put(warp ? tiles : hud, slot, key(kind, p.mode, id), x, y, bar ? 2 : im.stored_width, im.height, true);
+    put(warp ? tiles : hud, slot, key(kind, p.mode, id), x, y, bar ? 2 : im.art->width, im.height, true);
 }
 
 void PageArt::digit(const present& p, int id, int x, int y) {
     const auto& im = p.images.at(p.mode).at(id);
-    put(hud, 3000 + x, key(Kind::Digit, p.mode, id), x, y, im.stored_width, im.height);
+    put(hud, 3000 + x, key(Kind::Digit, p.mode, id), x, y, im.art->width, im.height);
 }
 
 void PageArt::borders(unsigned mode) {
@@ -77,14 +76,14 @@ void PageArt::glyph(unsigned mode, int x, int y, unsigned ch, bool inverse) {
 void PageArt::picture(const present& p, unsigned id, int x, int y, bool title) {
     const auto& im = title ? p.images.at(p.mode).at(id) : p.pictures.at(p.mode).at(id);
     put(overlay, 100000 + y * 320 + x, key(title ? Kind::Title : Kind::Picture, p.mode, id),
-        x, y, im.stored_width, im.height);
+        x, y, im.art->width, im.height);
 }
 
 void PageArt::masked(const present& p, int id, int mask, int x, int y) {
     const auto& im = p.images.at(p.mode).at(id);
     // The last stored column can be opaque even past the nominal width.
     put(overlay, 200000 + y * 320 + x, key(Kind::Masked, p.mode, (unsigned(mask) << 16) | id),
-        x, y, im.stored_width, im.height);
+        x, y, im.art->width, im.height);
 }
 
 def::Sprite PageArt::sprite(const present& p, Key asset) {
@@ -102,21 +101,12 @@ def::Sprite PageArt::sprite(const present& p, Key asset) {
         return def::indexed_sprite(present_glyph(p, mode, id % 128, id >= 128), 8, 8, palette);
     if (kind == Kind::Masked) {
         const auto& im = p.images.at(mode).at(std::uint16_t(id));
-        const auto* art = p.catalog->find((Key(mode) << 16) | std::uint16_t(id));
-        const auto* mask = p.catalog->find((Key(mode) << 16) | (id >> 16));
-        if (!art || !mask)
-            throw std::runtime_error("Missing masked page image");
-        return def::indexed_sprite(*art, im.stored_width, im.height, palette, mask);
+        return def::indexed_sprite(*im.art, im.art->width, im.height, palette, p.images.at(mode).at(id >> 16).art);
     }
-    const bool picture = kind == Kind::Picture;
-    const auto& im = picture ? p.pictures.at(mode).at(id) : p.images.at(mode).at(id);
-    const auto* art = p.catalog->find(picture ? 0x100000000ull + (Key(mode) << 24) + id :
-                                              (Key(mode) << 16) + id);
-    if (!art)
-        throw std::runtime_error("Missing page image");
+    const auto& im = kind == Kind::Picture ? p.pictures.at(mode).at(id) : p.images.at(mode).at(id);
     if (transparent(asset))
         palette[0].a = 0;
-    return def::indexed_sprite(*art, kind == Kind::Fuel ? 2 : im.stored_width, im.height, palette);
+    return def::indexed_sprite(*im.art, kind == Kind::Fuel ? 2 : im.art->width, im.height, palette);
 }
 
 std::string PageArt::stem(Key asset) {

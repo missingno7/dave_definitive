@@ -1,6 +1,6 @@
 /*
  * The world: tile lookups, collisions, pickups, scoring, level loading,
- * level completion, warps and the attract mode (native-port lane N3).
+ * level completion, warps and the attract mode.
  *
  * Each pipeline call keeps the original's algorithm and order of effects;
  * drawing becomes draw commands (output.h) in the original call order, sounds
@@ -16,7 +16,7 @@
 #define DAVE_WORLD_H
 
 #include <stdint.h>
-#include "input.h"           /* struct frame_input: the logical input sample (N2) */
+#include "input.h"
 #include "level_probe.h"
 #include "output.h"
 #include "resources.h"

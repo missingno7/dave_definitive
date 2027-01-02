@@ -41,9 +41,9 @@ Session::Session(const fs::path& dir, settings& cfg, const fs::path& path, bool 
       Simulation(data.game, data.presentation.sounds, cfg, scores.empty() ? nullptr : bytes(scores)),
       speaker(render_pcm ? sound_create(&data.presentation.sounds, rate) : nullptr, sound_destroy),
       art_(import_art(data.presentation)) {
-    if ((render_pcm && !speaker) ||
-        !present_init(&screen, data, unsigned(config.video_mode - 1), &art_))
-        throw std::runtime_error("Native presentation initialization failed");
+    if (render_pcm && !speaker)
+        throw std::runtime_error("Cannot initialize the speaker");
+    present_init(&screen, data, unsigned(config.video_mode - 1), &art_);
     // All indexed art now lives in the catalog. Keep the borrowed speaker bank alive.
     const auto bank = data.presentation.sounds;
     data.presentation.sounds = {};

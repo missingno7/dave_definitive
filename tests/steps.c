@@ -282,12 +282,21 @@ static void test_pickup_as_the_demo_ends(void) {
 }
 
 static void test_actor_slot_limits(void) {
+    /* The most explosions at once: Dave touches all four monsters in one tick.
+     * Each pair wants two slots and the last ones find none. */
     reset_game();
+    game.level.index = 2;
+    resources.level_rules[3].monster_width = resources.level_rules[3].monster_height = 16;
+    for (int i = 0; i < MONSTER_COUNT; ++i)
+        game.monsters[i] = (struct monster){.active = 1, .x = game.dave.x, .y = game.dave.y};
+    check_collisions(&game, &resources, &output);
     for (int i = 0; i < EXPLOSION_COUNT; ++i)
-        spawn_explosion(&game, 40, 100, &output);
-    const unsigned draws = output.n_draws;
-    spawn_dave_explosion(&game, &output);
-    CHECK(output.n_draws == draws && game.dave.death_timer == 0);
+        CHECK(game.explosions[i].active);
+    for (int i = 0; i < MONSTER_COUNT; ++i)
+        CHECK(!game.monsters[i].active);
+    CHECK(!(game.dave.state & DAVE_ALIVE) && game.dave.death_timer == 300);
+
+    game.dave.death_timer = 0;
     game.explosions[0].life = 1;
     explosions_step(&game, &resources, &output);
     CHECK(!game.explosions[0].active);

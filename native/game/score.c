@@ -2,7 +2,7 @@
  * Score, extra lives and the status bar: update_score (DAVE.C cs 0x0A34),
  * draw_level_number, draw_status_meter, draw_status_bar, draw_inventory.
  *
- * Quirks kept (state-model section 6):
+ * Quirks kept:
  *  - compare against the last crossed 20,000-point mark. Crossing several
  *    marks in one award still gives one life;
  *  - the life is only awarded (icon, sound) while lives < 3, but the goal

@@ -50,10 +50,7 @@ struct Inputs {
             if (taps & bits[i]) pending = bios_word(scans[i]);
         prior = flags;
         frame_input input{};
-        input_settings mapping{};
-        mapping.device = DEVICE_KEYBOARD;
-        std::copy(std::begin(config.keys), std::end(config.keys), std::begin(mapping.keys));
-        input_from_keyboard(&input, down.data(), &mapping);
+        input_from_keyboard(&input, down.data(), config.keys);
         input.key = static_cast<std::int16_t>(pending);
         input.dos_seconds = seconds;
         return input;

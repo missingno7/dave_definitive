@@ -16,23 +16,21 @@ extern "C" {
 #define PRESENT_WIDTH 320
 #define PRESENT_HEIGHT 200
 #define PRESENT_PIXELS (PRESENT_WIDTH * PRESENT_HEIGHT)
-#define PRESENT_SAVE_PIXELS 4096
-struct present_image_meta {
-    uint16_t width = 0, height = 0, stored_width = 0;
+struct present_image {
+    uint16_t width = 0, height = 0;
     uint8_t kind = 0;
-    const uint8_t* pixels = nullptr;
-    size_t pixel_count = 0;
+    const def::IndexedBitmap* art = nullptr; // can be wider and higher than the image
 };
 struct present_saved {
-    int x, y, width, height, valid;
-    uint8_t mask[PRESENT_SAVE_PIXELS];
-    uint8_t pixels[PRESENT_SAVE_PIXELS];
+    int x, y;
+    const present_image* mask; // null while nothing is saved
+    std::vector<uint8_t> pixels;
 };
 struct present {
     const def::IndexedCatalog* catalog = nullptr;
     const data_constants* constants = nullptr;
     std::array<def::Palette, DATA_MODE_COUNT> palettes{};
-    std::array<std::vector<present_image_meta>, DATA_MODE_COUNT> images, pictures;
+    std::array<std::vector<present_image>, DATA_MODE_COUNT> images, pictures;
     unsigned mode = 0;
     uint8_t pixels[PRESENT_PIXELS]{};
     int16_t text_x = 0, text_y = 0, text_left = 0;
@@ -45,7 +43,7 @@ struct present {
     int player_x = 0, player_y = 0, player_image = 0, player_mask = 0;
 };
 def::IndexedCatalog import_art(const data_presentation& data);
-int present_init(present*, const data_bundle&, unsigned, const def::IndexedCatalog*);
+void present_init(present*, const data_bundle&, unsigned mode, const def::IndexedCatalog*);
 constexpr int present_tile_count = 53;
 constexpr int present_shift_mask(unsigned mode) {
     return mode == DATA_MODE_CGA ? 2 : mode == DATA_MODE_EGA ? 6 : 0;

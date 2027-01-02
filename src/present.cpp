@@ -1,85 +1,56 @@
 #include "present.h"
-#include <definitive/bytes.hpp>
 #include <algorithm>
 #include <cstring>
+#include <span>
 #include <stdexcept>
 
 namespace {
 using def::IndexBlend;
 using def::IndexedBitmap;
 using def::IndexedCatalog;
-using Meta = present_image_meta;
-uint64_t image_key(unsigned mode, int id) { return uint64_t(mode) * 65536 + uint16_t(id); }
-uint64_t picture_key(unsigned mode, unsigned id) { return 0x100000000ull + (uint64_t(mode) << 24) + id; }
+uint64_t image_key(unsigned mode, size_t id) { return uint64_t(mode) * 65536 + uint16_t(id); }
+uint64_t picture_key(unsigned mode, size_t id) { return 0x100000000ull + (uint64_t(mode) << 24) + id; }
 uint64_t font_key(unsigned mode) { return 0x400000000ull + mode; }
-void import_images(IndexedCatalog& catalog, unsigned mode, const data_image* images, size_t count) {
-    for (size_t i = 0; i < count; ++i) {
-        const auto& im = images[i];
-        if (!im.pixels || !im.stored_width || !im.stored_height ||
-            size_t(im.stored_width) * im.stored_height > im.pixel_count)
-            throw std::invalid_argument("invalid decoded Dave image");
-        catalog.add(image_key(mode, int(i)), im.stored_width, im.stored_height,
-                    {im.pixels, size_t(im.stored_width) * im.stored_height});
-    }
+
+std::span<const data_image> images_of(const data_presentation& data, unsigned mode) {
+    if (mode == DATA_MODE_EGA)
+        return {data.ega_resources, data.ega_resource_count};
+    const auto& tileset = mode == DATA_MODE_CGA ? data.cga_tileset : data.vga_tileset;
+    return {tileset.resources, tileset.resource_count};
 }
-void describe_images(const IndexedCatalog* catalog, unsigned mode, const data_image* images, size_t count,
-                     std::vector<Meta>& out) {
-    out.clear();
-    out.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-        const auto& im = images[i];
-        const auto* art = catalog->find(image_key(mode, int(i)));
-        if (!art || !im.pixels || !im.stored_width || !im.stored_height || art->width != im.stored_width ||
-            art->height != im.stored_height || size_t(im.stored_width) * im.stored_height > im.pixel_count)
-            throw std::invalid_argument("missing Dave indexed asset");
-        out.push_back({im.width, im.height, im.stored_width, im.kind, art->pixels.data(),
-                       art->pixels.size()});
-    }
+std::span<const data_picture> pictures_of(const data_presentation& data, unsigned mode) {
+    return {data.picfiles[mode].pictures, data.picfiles[mode].picture_count};
 }
-const Meta* image(const present* p, int id) {
-    return p && p->mode < DATA_MODE_COUNT && id >= 0 && size_t(id) < p->images[p->mode].size()
-               ? &p->images[p->mode][size_t(id)]
-               : nullptr;
+present_image describe(const IndexedCatalog& catalog, uint64_t key, const data_image& image) {
+    const auto* art = catalog.find(key);
+    if (!art)
+        throw std::invalid_argument("missing Dave image");
+    return {image.width, image.height, image.kind, art};
 }
-const Meta* picture_meta(const present* p, unsigned id) {
-    return p && p->mode < DATA_MODE_COUNT && id < p->pictures[p->mode].size() ? &p->pictures[p->mode][id]
-                                                                              : nullptr;
+const present_image* image(const present* p, int id) {
+    const auto& images = p->images[p->mode];
+    return id >= 0 && size_t(id) < images.size() ? &images[size_t(id)] : nullptr;
 }
 } // namespace
 IndexedCatalog import_art(const data_presentation& data) {
     IndexedCatalog catalog;
+    const auto add = [&](uint64_t key, const data_image& im) {
+        catalog.add(key, im.stored_width, im.stored_height, {im.pixels, im.pixel_count});
+    };
     for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode) {
-        const data_image* list = nullptr;
-        size_t count = 0;
-        if (mode == DATA_MODE_EGA) {
-            list = data.ega_resources;
-            count = data.ega_resource_count;
-        } else {
-            const auto& ts = mode == DATA_MODE_CGA ? data.cga_tileset : data.vga_tileset;
-            list = ts.resources;
-            count = ts.resource_count;
-        }
-        if (count && !list)
-            throw std::invalid_argument("missing Dave image list");
-        import_images(catalog, mode, list, count);
-        const auto& pf = data.picfiles[mode];
-        if (!pf.font_pixels || pf.font_pixel_count < DATA_FONT_WIDTH * DATA_FONT_HEIGHT)
-            throw std::invalid_argument("missing Dave font");
-        catalog.add(font_key(mode), DATA_FONT_WIDTH, DATA_FONT_HEIGHT,
-                    {pf.font_pixels, DATA_FONT_WIDTH * DATA_FONT_HEIGHT});
-        for (size_t i = 0; i < pf.picture_count; ++i) {
-            const auto& im = pf.pictures[i].image;
-            if (!im.pixels || !im.stored_width || !im.stored_height ||
-                size_t(im.stored_width) * im.stored_height > im.pixel_count)
-                throw std::invalid_argument("invalid Dave picture");
-            catalog.add(picture_key(mode, unsigned(i)), im.stored_width, im.stored_height,
-                        {im.pixels, size_t(im.stored_width) * im.stored_height});
-        }
+        const auto images = images_of(data, mode);
+        for (size_t i = 0; i < images.size(); ++i)
+            add(image_key(mode, i), images[i]);
+        const auto pictures = pictures_of(data, mode);
+        for (size_t i = 0; i < pictures.size(); ++i)
+            add(picture_key(mode, i), pictures[i].image);
+        const auto& file = data.picfiles[mode];
+        catalog.add(font_key(mode), DATA_FONT_WIDTH, DATA_FONT_HEIGHT, {file.font_pixels, file.font_pixel_count});
     }
     return catalog;
 }
 def::LogicalSize present_size(const present* p, int id) {
-    const Meta* im = image(p, id);
+    const auto* im = image(p, id);
     return im ? def::LogicalSize{double(im->width), double(im->height)} : def::LogicalSize{};
 }
 static int shifted_id(const struct present* p, int id, int x) {
@@ -172,58 +143,25 @@ static int set_dave(struct present* p, int set, int frame) {
     return 1;
 }
 
-int present_init(present* p, const data_bundle& bundle, unsigned mode, const IndexedCatalog* catalog) {
-    if (!p || !catalog || mode >= DATA_MODE_COUNT)
-        return 0;
-    const auto* data = &bundle.presentation;
-    try {
-        *p = {};
-        p->catalog = catalog;
-        p->constants = &bundle.constants;
-        p->mode = mode;
-        for (unsigned m = 0; m < DATA_MODE_COUNT; ++m) {
-            // Only VGA carries raw 6-bit components. Match the reference PNG conversion.
-            for (size_t i = 0; i < p->palettes[m].size(); ++i) {
-                const auto& c = data->palettes[m].rgb[i];
-                p->palettes[m][i] = m == DATA_MODE_VGA
-                                        ? def::rgb6(c[0], c[1], c[2], def::Expansion::ScaleFloor)
-                                        : def::Color{c[0], c[1], c[2]};
-            }
-            const data_image* list = nullptr;
-            size_t count = 0;
-            if (m == DATA_MODE_EGA) {
-                list = data->ega_resources;
-                count = data->ega_resource_count;
-            } else {
-                const auto& ts = m == DATA_MODE_CGA ? data->cga_tileset : data->vga_tileset;
-                list = ts.resources;
-                count = ts.resource_count;
-            }
-            if (count && !list)
-                return 0;
-            describe_images(catalog, m, list, count, p->images[m]);
-            const auto& pf = data->picfiles[m];
-            const auto* font = catalog->find(font_key(m));
-            if (!font || font->width != DATA_FONT_WIDTH || font->height != DATA_FONT_HEIGHT ||
-                (!pf.pictures && pf.picture_count))
-                return 0;
-            p->pictures[m].reserve(pf.picture_count);
-            for (size_t i = 0; i < pf.picture_count; ++i) {
-                const auto& im = pf.pictures[i].image;
-                const auto* art = catalog->find(picture_key(m, unsigned(i)));
-                if (!art || !im.width || !im.height || im.stored_width != art->width ||
-                    im.stored_height != art->height ||
-                    size_t(im.stored_width) * im.stored_height > im.pixel_count)
-                    return 0;
-                p->pictures[m].push_back({im.width, im.height, im.stored_width, im.kind,
-                                          art->pixels.data(), art->pixels.size()});
-            }
+void present_init(present* p, const data_bundle& bundle, unsigned mode, const IndexedCatalog* catalog) {
+    const auto& data = bundle.presentation;
+    *p = {};
+    p->catalog = catalog;
+    p->constants = &bundle.constants;
+    p->mode = mode;
+    for (unsigned m = 0; m < DATA_MODE_COUNT; ++m) {
+        // Only VGA carries raw 6-bit components. Match the reference PNG conversion.
+        for (size_t i = 0; i < p->palettes[m].size(); ++i) {
+            const auto& c = data.palettes[m].rgb[i];
+            p->palettes[m][i] = m == DATA_MODE_VGA ? def::rgb6(c[0], c[1], c[2], def::Expansion::ScaleFloor)
+                                                   : def::Color{c[0], c[1], c[2]};
         }
-    } catch (...) {
-        *p = {};
-        return 0;
+        for (const auto& im : images_of(data, m))
+            p->images[m].push_back(describe(*catalog, image_key(m, p->images[m].size()), im));
+        for (const auto& picture : pictures_of(data, m))
+            p->pictures[m].push_back(describe(*catalog, picture_key(m, p->pictures[m].size()), picture.image));
     }
-    return set_dave(p, -1, 0);
+    set_dave(p, -1, 0);
 }
 
 // The VGA/EGA/CGA row address can spill horizontally into adjacent rows.
@@ -253,23 +191,20 @@ static void spill(present* p, int x, int y, const def::IndexedBitmap& image, int
 
 static int tile(present* p, int col, int row, int id) {
     id = present_tile_image(p, uint8_t(id));
-    const Meta* im = image(p, id);
-    const auto* art = p->catalog->find(image_key(p->mode, id));
-    if (!im || !art || im->kind != DATA_IMAGE_TILE)
+    const auto* im = image(p, id);
+    if (!im || im->kind != DATA_IMAGE_TILE)
         return 0;
     col = uint8_t(col);
     row = uint8_t(row);
     if (row >= LEVEL_ROWS)
         return 0;
-    spill(p, col * 16, (row + 1) * 16, *art, row == LEVEL_ROWS - 1 ? 6 : 16);
+    spill(p, col * 16, (row + 1) * 16, *im->art, row == LEVEL_ROWS - 1 ? 6 : 16);
     return 1;
 }
 
 static int blit(present* p, int x, int y, int id, int xor_pixels) {
-    int selected = shifted_id(p, id, x);
-    const Meta* im = image(p, selected);
-    const auto* art = p->catalog->find(image_key(p->mode, selected));
-    if (!im || !art || im->kind != DATA_IMAGE_SPRITE)
+    const auto* im = image(p, shifted_id(p, id, x));
+    if (!im || im->kind != DATA_IMAGE_SPRITE)
         return 0;
     if (p->mode != DATA_MODE_EGA && (uint16_t)y >= 200)
         return 1;
@@ -278,26 +213,22 @@ static int blit(present* p, int x, int y, int id, int xor_pixels) {
     if (p->mode != DATA_MODE_EGA && y + h > 200)
         return 0;
     if (h && xor_pixels)
-        def::stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x, y, {art->pixels, art->width, h}, {.blend = IndexBlend::Xor});
-    else spill(p, x, y, *art, h);
+        def::stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x, y, {im->art->pixels, im->art->width, h}, {.blend = IndexBlend::Xor});
+    else spill(p, x, y, *im->art, h);
     return 1;
 }
 
 int present_masked(present* p, int x, int y, int sprite, int mask) {
-    int si = shifted_id(p, sprite, x), mi = shifted_id(p, mask, x);
-    const Meta* im = image(p, si);
-    const Meta* ma = image(p, mi);
-    const auto* art = p->catalog->find(image_key(p->mode, si));
-    const auto* msk = p->catalog->find(image_key(p->mode, mi));
-    if (!im || !ma || !art || !msk || im->kind != DATA_IMAGE_SPRITE || ma->kind != DATA_IMAGE_SPRITE ||
-        im->stored_width != ma->stored_width || im->height != ma->height)
+    const auto* im = image(p, shifted_id(p, sprite, x));
+    const auto* ma = image(p, shifted_id(p, mask, x));
+    if (!im || !ma || im->kind != DATA_IMAGE_SPRITE || ma->kind != DATA_IMAGE_SPRITE || im->height != ma->height)
         return 0;
     if (p->mode != DATA_MODE_EGA)
         y = uint8_t(y);
     else if ((uint16_t)y >= 166)
         return 1;
     x = aligned_x(p, x);
-    spill(p, x, y, *art, uint8_t(im->height), p->mode == DATA_MODE_CGA ? 14 : 13, 166, msk);
+    spill(p, x, y, *im->art, uint8_t(im->height), p->mode == DATA_MODE_CGA ? 14 : 13, 166, ma->art);
     return 1;
 }
 
@@ -311,38 +242,29 @@ static int saved_pixel(const present& p, int x, int y) {
 }
 
 static int save_under(struct present* p, int x, int y) {
-    const present_image_meta* ma = image(p, shifted_id(p, p->dave_mask, x));
-    struct present_saved* s = &p->saved;
-    if (!ma || ma->pixel_count > PRESENT_SAVE_PIXELS)
+    const auto* mask = image(p, shifted_id(p, p->dave_mask, x));
+    if (!mask || y < 0 || y > UINT8_MAX)
         return 0;
-    if (y < 0 || y > UINT8_MAX)
-        return 0;
-    s->x = aligned_x(p, x);
-    s->y = y;
-    s->width = ma->stored_width;
-    s->height = ma->height;
-    s->valid = 1;
-    for (int sy = 0; sy < s->height; sy++) {
-        for (int sx = 0; sx < s->width; sx++) {
-            int at = sy * s->width + sx;
-            int pixel = saved_pixel(*p, sx, sy);
-            const auto mask = ma->pixels[at];
-            s->mask[at] = mask;
-            s->pixels[at] = uint8_t(read_pixel(p, pixel, 0) & ~mask);
-        }
-    }
+    auto& s = p->saved;
+    s.x = aligned_x(p, x);
+    s.y = y;
+    s.mask = mask;
+    s.pixels.clear();
+    for (int sy = 0; sy < mask->height; sy++)
+        for (int sx = 0; sx < mask->art->width; sx++)
+            s.pixels.push_back(uint8_t(read_pixel(p, saved_pixel(*p, sx, sy), 0) & ~mask->art->at(sx, sy)));
     return 1;
 }
 
 static void restore_under(struct present* p) {
-    const struct present_saved* s = &p->saved;
-    if (!s->valid)
+    const auto& s = p->saved;
+    if (!s.mask)
         return;
-    for (int y = 0; y < s->height; y++)
-        for (int x = 0; x < s->width; x++) {
-            int at = y * s->width + x;
+    auto saved = s.pixels.begin();
+    for (int y = 0; y < s.mask->height; y++)
+        for (int x = 0; x < s.mask->art->width; x++) {
             const int pixel = saved_pixel(*p, x, y);
-            write_pixel(p, pixel, 0, (read_pixel(p, pixel, 0) & s->mask[at]) | s->pixels[at]);
+            write_pixel(p, pixel, 0, (read_pixel(p, pixel, 0) & s.mask->art->at(x, y)) | *saved++);
         }
 }
 
@@ -447,12 +369,10 @@ int present_clear_window(struct present* p) {
 }
 
 int present_picture(present* p, int x, int y, unsigned picture) {
-    const Meta* im = picture_meta(p, picture);
-    const auto* art = p->catalog->find(picture_key(p->mode, picture));
-    if (!im || !art || y < 0 || y + im->height > PRESENT_HEIGHT)
+    const auto& pictures = p->pictures[p->mode];
+    if (picture >= pictures.size() || y < 0 || y + pictures[picture].height > PRESENT_HEIGHT)
         return 0;
-    x = aligned_x(p, x);
-    spill(p, x, y, *art, im->height);
+    spill(p, aligned_x(p, x), y, *pictures[picture].art, pictures[picture].height);
     return 1;
 }
 
@@ -471,85 +391,18 @@ static int print_text(struct present* p, int id, int parameter) {
 
 /* CONFIG.C print_key_name: bit 7 is ignored; 0x59 is the original F12 quirk. */
 static int key_name(struct present* p, int key) {
+    static constexpr struct { int key; const char* name; } names[] = {
+        {1, "ESC"}, {14, "BKSP"}, {15, "TAB"}, {28, "ENTER"}, {29, "CTRL"}, {42, "LSHIFT"}, {54, "RSHIFT"},
+        {55, "PRTSC"}, {56, "ALT"}, {57, "SPACE"}, {58, "CAPSLK"}, {69, "NUMLK"}, {70, "SCRLLK"},
+        {71, "HOME"}, {73, "PGUP"}, {79, "END"}, {81, "PGDN"}, {82, "INS"}, {83, "DEL"}, {87, "F11"},
+        {89, "F12"},
+    };
     key &= 0x7F;
-    const char* name = NULL;
-    switch (key) {
-    case 1:
-        name = "ESC";
-        break;
-    case 14:
-        name = "BKSP";
-        break;
-    case 15:
-        name = "TAB";
-        break;
-    case 29:
-        name = "CTRL";
-        break;
-    case 42:
-        name = "LSHIFT";
-        break;
-    case 57:
-        name = "SPACE";
-        break;
-    case 58:
-        name = "CAPSLK";
-        break;
-    case 87:
-        name = "F11";
-        break;
-    case 89:
-        name = "F12";
-        break;
-    case 70:
-        name = "SCRLLK";
-        break;
-    case 28:
-        name = "ENTER";
-        break;
-    case 54:
-        name = "RSHIFT";
-        break;
-    case 55:
-        name = "PRTSC";
-        break;
-    case 56:
-        name = "ALT";
-        break;
-    case 71:
-        name = "HOME";
-        break;
-    case 73:
-        name = "PGUP";
-        break;
-    case 79:
-        name = "END";
-        break;
-    case 81:
-        name = "PGDN";
-        break;
-    case 82:
-        name = "INS";
-        break;
-    case 83:
-        name = "DEL";
-        break;
-    case 69:
-        name = "NUMLK";
-        break;
-    default:
-        break;
-    }
-    if (name)
-        return present_string(p, name);
-    if (key >= 59 && key <= 68) {
-        char fkey[4] = {'F', (char)('0' + key - 58), 0, 0};
-        if (key == 68) {
-            fkey[1] = '1';
-            fkey[2] = '0';
-        }
-        return present_string(p, fkey);
-    }
+    for (const auto& item : names)
+        if (item.key == key)
+            return present_string(p, item.name);
+    if (key >= 59 && key <= 68)
+        return present_string(p, ("F" + std::to_string(key - 58)).c_str());
     return present_char(p, p->text_x++, p->text_y, (uint8_t)p->constants->g_scan_ascii[key]);
 }
 
@@ -639,7 +492,7 @@ int present_apply(struct present* p, const struct draw_cmd* cmd, const struct fr
         // can both wrap the byte-sized Y coordinate. DrawMasked clips at
         // PLAY_BOTTOM, but VGA still restores the masked background.
         if (b >= 166 && b <= UINT8_MAX) {
-            p->saved.valid = 0;
+            p->saved.mask = nullptr;
             p->player_visible = false;
             return p->mode != DATA_MODE_VGA || save_under(p, a, b);
         }

@@ -2,9 +2,7 @@
  * The input model: what one game step consumes from the player.
  *
  * struct frame_input is the LOGICAL input sample, already decoded according
- * to the user's settings (state-model.md D6: input device, key bindings,
- * joystick calibration and mouse dead zone live outside struct game, in the
- * platform/config layer). The game never sees scan codes of movement keys, a
+ * to the user's settings. The game never sees scan codes of movement keys, a
  * key-state table, joystick port timings or mouse coordinates.
  *
  * Correspondence with the original (src/HARDWARE.C, src/DAVE.C):
@@ -37,10 +35,6 @@
  * reads the live device (an idle-run byte's own frame keeps it) and then
  * substitutes bytes from the demo bank, which is game logic in process_input
  * (player.c) driven by game.demo and the demo-bank resource.
- *
- * The test bridge reconstructs a frame_input from an original DGROUP
- * snapshot plus the scenario's key events (port/tests/bridge/world_io.c); the
- * platform layer (later) fills it from the real devices once per retrace.
  */
 #ifndef DAVE_INPUT_H
 #define DAVE_INPUT_H
@@ -74,15 +68,13 @@ struct frame_input {
     int16_t  dir;          /* enum input_dir */
     int16_t  fire;         /* 0 / 1: the fire button (default binding Ctrl) */
     int16_t  jump;         /* 0 / 1: the jump/jetpack button (default binding Alt) */
-    int16_t  menu_key;     /* Legacy scan-only input. New callers set key below. */
     uint32_t dos_seconds;  /* time(NULL) input for the demo choice */
     int16_t key;           /* complete BIOS word, including ASCII; 0 = empty */
     uint8_t sound_busy;    /* logical speaker: WaitSound completion */
     int16_t held_scan;    /* config_keyboard only: first held scan, 0 = none (includes modifiers) */
     struct joystick_sample joystick[2]; /* calibration reads the selected stick directly */
     uint8_t escape_down;   /* calibration abort, independent of the BIOS buffer */
-    struct settings *settings; /* external settings (D6), optional for headless play */
-
+    struct settings *settings; /* owned by the caller, edited by the control panel */
 };
 
 #endif

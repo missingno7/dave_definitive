@@ -3,7 +3,7 @@
  * Dave's shot against monsters, monster shots against Dave.
  *
  * Quirks reproduced on purpose:
- *  - box tests use UNSIGNED 16-bit differences (state-model section 6):
+ *  - box tests use UNSIGNED 16-bit differences:
  *    `d < w` covers 0 <= d < w and `-d < w` covers -w < d < 0; the monster
  *    size tables are int16 values compared as unsigned (`width > -a`);
  *  - pass 1 does not stop at the first hit: once Dave's state is masked to

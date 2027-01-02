@@ -68,10 +68,8 @@ void game_step_observed(struct game *g, const struct resources *r, const struct 
                         struct frame_output *out, game_step_observer observer, void *context)
 {
     memset(out, 0, sizeof *out);
-    out->visual_mode = input->settings ? (uint8_t)(input->settings->video_mode - 1) : 2;
+    out->visual_mode = (uint8_t)(input->settings->video_mode - 1);
     struct frame_input sample = *input;
-    if (!sample.key)
-        sample.key = (int16_t)((uint16_t)sample.menu_key << 8);
     g->seq.yielded = 0;
     if (g->seq.quit) { out->quit_requested = 1; return; }
     uint16_t published = 0, draw_begin = 0, sound_begin = 0;

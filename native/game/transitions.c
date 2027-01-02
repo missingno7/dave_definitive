@@ -90,7 +90,7 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
 
     /* the tube: Dave falls from the top to y = 180 between two tube columns */
     out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
-    dave_set_pose(g, POSE_FRONT, 0, out);
+    dave_set_pose(out, POSE_FRONT, 0);
     SEQ_WAIT(BEFORE_TRANSITION_WIPE);
     blank_view(out);
     SEQ_WAIT(2);
@@ -245,7 +245,7 @@ void level_complete(struct game *g, const struct resources *r, struct frame_inpu
     /* Dave walks right across the corridor, 2 px per 3 retraces */
     g->dave.x = CORRIDOR_START_X;
     g->dave.y = 0x50;
-    dave_set_pose(g, POSE_WALK_RIGHT, g->dave.anim_frame, out);
+    dave_set_pose(out, POSE_WALK_RIGHT, g->dave.anim_frame);
     out_draw(out, DRAW_DAVE, g->dave.x, g->dave.y, 0, 0);
     out_interface_sound(out, 10);
     for (g->dave.x = CORRIDOR_START_X; g->dave.x < CORRIDOR_END_X; g->dave.x += 2) {
@@ -256,7 +256,7 @@ void level_complete(struct game *g, const struct resources *r, struct frame_inpu
             if (g->dave.anim_frame > 3)
                 g->dave.anim_frame = 0;
         }
-        dave_set_pose(g, POSE_WALK_RIGHT, g->dave.anim_frame, out);
+        dave_set_pose(out, POSE_WALK_RIGHT, g->dave.anim_frame);
         out_draw(out, DRAW_DAVE, g->dave.x, g->dave.y, 0, 0);
         if (g->dave.x % 5 == 4)
             out_interface_sound(out, 4);

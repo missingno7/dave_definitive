@@ -9,14 +9,14 @@
  *   g_player_x/_y -> dave.x/.y          g_dave_state  -> dave.state
  *   g_death_pause -> dave.move_throttle g_bonus_timer -> dave.death_timer
  *   g_input_dir   -> dave.input_dir     g_prev_dir    -> dave.prev_dir
- *   g_dave_sprite + g_dave_mask         -> dave.pose + dave.pose_frame (D3)
- *   g_scroll_x    -> level.scroll_x     g_level (live map) -> level_live_map(g) (D8)
+ *   g_dave_sprite + g_dave_mask         -> dave_set_pose
+ *   g_scroll_x    -> level.scroll_x     g_level       -> level_live_map(g)
  *   g_actors      -> explosions         g_shots       -> shots
  */
 #include "player.h"
 #include "sequence.h"
 #include "level_probe.h"
-#include "world.h"   /* tile_at/tile_attr_at, spawn_explosion, draw_actors, wait_for_input ... (N3) */
+#include "world.h"
 
 /* ---- constant tables of the original (src/DAVE.C _DATA) ------------------ */
 
@@ -38,31 +38,6 @@ enum {
 enum { DIR_LEFT = 0, DIR_RIGHT = 1 };   /* dave.facing / jet_facing / shot.dir */
 
 /* ---- output helpers ------------------------------------------------------- */
-
-/* WaitVBL(). Every call is a boundary between two retrace segments (D2). */
-
-
-/* DRAW_SET_DAVE_SPRITE's image code of each pose (output.h). */
-static int pose_sprite_code(int pose)
-{
-    switch (pose) {
-    case POSE_WALK_LEFT: return 9;
-    case POSE_WALK_RIGHT: return 11;
-    case POSE_CLIMB: return 7;
-    case POSE_JET_RIGHT: return 3;
-    case POSE_JET_LEFT: return 5;
-    case POSE_JUMP_LEFT: return -2;
-    case POSE_JUMP_RIGHT: return -3;
-    default: return -1;                 /* POSE_FRONT */
-    }
-}
-
-void dave_set_pose(struct game *g, int pose, int frame, struct frame_output *out)
-{
-    g->dave.pose = (uint8_t)pose;
-    g->dave.pose_frame = (uint8_t)frame;
-    out_draw(out, DRAW_SET_DAVE_SPRITE, pose_sprite_code(pose), frame, 0, 0);
-}
 
 /* draw_dave(): save the background under Dave, then draw his current sprite. */
 static void draw_dave(const struct game *g, struct frame_output *out)
@@ -217,7 +192,7 @@ static void animate_climb(struct game *g, struct frame_output *out)
     if (--g->dave.anim_delay == 0) {
         g->dave.anim_delay = 2;
         g->dave.anim_frame = (int16_t)((g->dave.anim_frame + 1) & 3);
-        dave_set_pose(g, POSE_CLIMB, g->dave.anim_frame, out);
+        dave_set_pose(out, POSE_CLIMB, g->dave.anim_frame);
     }
 }
 
@@ -289,8 +264,6 @@ void player_process_input(struct game *g, const struct resources *r,
         g->buttons.jetpack_repeat--;
     if (g->buttons.jetpack_repeat != 30 && jump == 0)
         g->buttons.jetpack_repeat = 0;
-    /* (the original's demo recorder block here is dead: g_demo_recording
-     * is never set, state-model.md section 4) */
 
     if (g->buttons.fire_repeat == 0 && (d->state & DAVE_ALIVE)) {
         g->buttons.fire_repeat = 30;
@@ -308,16 +281,16 @@ void player_process_input(struct game *g, const struct resources *r,
             dave_sound(g, out, SND_JETPACK_ON);
             d->state = (uint16_t)((d->state & 0xE0) | DAVE_JETPACK);
             d->jet_facing = DIR_RIGHT;
-            dave_set_pose(g, POSE_JET_RIGHT, d->anim_frame, out);
+            dave_set_pose(out, POSE_JET_RIGHT, d->anim_frame);
             if (d->input_dir == DIR_W || d->input_dir == DIR_NW || d->input_dir == DIR_SW) {
                 d->jet_facing = DIR_LEFT;
-                dave_set_pose(g, POSE_JET_LEFT, d->anim_frame, out);
+                dave_set_pose(out, POSE_JET_LEFT, d->anim_frame);
             }
         } else if ((d->state & DAVE_JETPACK) == DAVE_JETPACK) {
             d->state = (uint16_t)((d->state & 0xFE) | DAVE_FALL);
             dave_sound(g, out, SND_FALL);
             consume_dir(d);
-            dave_set_pose(g, POSE_FRONT, 0, out);
+            dave_set_pose(out, POSE_FRONT, 0);
         }
     }
 
@@ -374,7 +347,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
             d->anim_delay = 2;
             d->anim_frame = (int16_t)((d->anim_frame + 1) & 3);
         }
-        dave_set_pose(g, POSE_WALK_LEFT, d->anim_frame, out);
+        dave_set_pose(out, POSE_WALK_LEFT, d->anim_frame);
         d->x -= 2;
         SEQ_CALL(21, scroll_screen(g, out));
         dave_sound(g, out, SND_STEP);
@@ -416,7 +389,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
             d->anim_delay = 2;
             d->anim_frame = (int16_t)((d->anim_frame + 1) & 3);
         }
-        dave_set_pose(g, POSE_WALK_RIGHT, d->anim_frame, out);
+        dave_set_pose(out, POSE_WALK_RIGHT, d->anim_frame);
         d->x += 2;
         SEQ_CALL(22, scroll_screen(g, out));
         dave_sound(g, out, SND_STEP);
@@ -427,7 +400,7 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         if (ladder_above(g, r)) {
             d->state = (uint16_t)((d->state & 0xFB) | DAVE_CLIMB);
             consume_dir(d);
-            dave_set_pose(g, POSE_FRONT, 0, out);
+            dave_set_pose(out, POSE_FRONT, 0);
             break;
         }
         /* no ladder: jump straight up (falls through, as in the original) */
@@ -439,14 +412,14 @@ static void walk(struct game *g, const struct resources *r, struct frame_output 
         d->state = (uint16_t)((d->state & 0xFB) | DAVE_JUMP);
         if (d->input_dir == DIR_N) {
             if (d->facing == DIR_LEFT)
-                dave_set_pose(g, POSE_JUMP_LEFT, 0, out);
+                dave_set_pose(out, POSE_JUMP_LEFT, 0);
             else if (d->facing == DIR_RIGHT)
-                dave_set_pose(g, POSE_JUMP_RIGHT, 0, out);
+                dave_set_pose(out, POSE_JUMP_RIGHT, 0);
         } else {
-            dave_set_pose(g, POSE_JUMP_RIGHT, 0, out);
+            dave_set_pose(out, POSE_JUMP_RIGHT, 0);
             d->facing = DIR_RIGHT;
             if (d->input_dir == DIR_NW) {
-                dave_set_pose(g, POSE_JUMP_LEFT, 0, out);
+                dave_set_pose(out, POSE_JUMP_LEFT, 0);
                 d->facing = DIR_LEFT;
             }
         }
@@ -480,7 +453,7 @@ static void fall(struct game *g, const struct resources *r, struct frame_output 
     case DIR_NW:
         if (attr(g, r, -2, 6) != ATTR_SOLID && attr(g, r, -4, 15) != ATTR_SOLID) {
             d->x--;
-            dave_set_pose(g, POSE_WALK_LEFT, 0, out);
+            dave_set_pose(out, POSE_WALK_LEFT, 0);
             SEQ_CALL(21, scroll_screen(g, out));
             s->moved++;
         } else {
@@ -493,7 +466,7 @@ static void fall(struct game *g, const struct resources *r, struct frame_output 
     case DIR_SE:
         if (attr(g, r, 13, 6) != ATTR_SOLID && attr(g, r, 15, 15) != ATTR_SOLID) {
             d->x++;
-            dave_set_pose(g, POSE_WALK_RIGHT, 0, out);
+            dave_set_pose(out, POSE_WALK_RIGHT, 0);
             SEQ_CALL(22, scroll_screen(g, out));
             s->moved++;
         } else {
@@ -509,11 +482,11 @@ static void fall(struct game *g, const struct resources *r, struct frame_output 
         s->moved++;
         break;
     case ATTR_SOLID:                            /* landed */
-        dave_set_pose(g, POSE_WALK_LEFT, 1, out);
+        dave_set_pose(out, POSE_WALK_LEFT, 1);
         if (d->prev_dir == DIR_N || d->prev_dir == DIR_S || d->prev_dir == DIR_NONE)
-            dave_set_pose(g, POSE_FRONT, 0, out);
+            dave_set_pose(out, POSE_FRONT, 0);
         if (prev_dir_is_right(d))
-            dave_set_pose(g, POSE_WALK_RIGHT, 1, out);
+            dave_set_pose(out, POSE_WALK_RIGHT, 1);
         d->state = (uint16_t)((d->state & 0xF7) | DAVE_WALK);
         d->y = (int16_t)((d->y + 1) & 0xF0);    /* snap to the tile row */
         out_sound(out, SOUND_STOP);
@@ -558,7 +531,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
             dave_sound(g, out, SND_DEATH);
             kill_dave(g);
         }
-        dave_set_pose(g, POSE_JUMP_LEFT, 0, out);
+        dave_set_pose(out, POSE_JUMP_LEFT, 0);
         d->x -= 2;
         SEQ_CALL(21, scroll_screen(g, out));
         break;
@@ -577,7 +550,7 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
             dave_sound(g, out, SND_DEATH);
             kill_dave(g);
         }
-        dave_set_pose(g, POSE_JUMP_RIGHT, 0, out);
+        dave_set_pose(out, POSE_JUMP_RIGHT, 0);
         d->x += 2;
         SEQ_CALL(22, scroll_screen(g, out));
         break;
@@ -602,9 +575,9 @@ static void jump(struct game *g, const struct resources *r, struct frame_output 
             d->state = (uint16_t)((d->state & 0xEF) | DAVE_WALK);
             d->y = (int16_t)((d->y + t) & 0xF0);
             t = 0;
-            dave_set_pose(g, POSE_WALK_LEFT, 1, out);
+            dave_set_pose(out, POSE_WALK_LEFT, 1);
             if (prev_dir_is_right(d))
-                dave_set_pose(g, POSE_WALK_RIGHT, 1, out);
+                dave_set_pose(out, POSE_WALK_RIGHT, 1);
             consume_dir(d);
         }
     }
@@ -765,7 +738,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
             d->y++;
         } else {                                /* bottom of the screen: drop out */
             d->state = (uint16_t)((d->state & 0xFE) | DAVE_FALL);
-            dave_set_pose(g, POSE_FRONT, 0, out);
+            dave_set_pose(out, POSE_FRONT, 0);
         }
         s->moved++;
         break;
@@ -805,7 +778,7 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
     if (--d->anim_delay == 0) {
         d->anim_delay = 4;
         d->anim_frame = (int16_t)((d->anim_frame + 1) & 3);
-        dave_set_pose(g, d->jet_facing == DIR_LEFT ? POSE_JET_LEFT : POSE_JET_RIGHT, d->anim_frame, out);
+        dave_set_pose(out, d->jet_facing == DIR_LEFT ? POSE_JET_LEFT : POSE_JET_RIGHT, d->anim_frame);
         s->moved++;
     }
     SEQ_CALL(23, finish_move(g, s->moved, out));
@@ -881,7 +854,7 @@ void player_update_jetpack(struct game *g, struct frame_output *out)
         xor_sprite(out, 0, 0xAA, SPRITE_STATUS, 0);                              /* jetpack icon */
         dave_sound(g, out, SND_FALL);
         consume_dir(d);
-        dave_set_pose(g, POSE_FRONT, 0, out);
+        dave_set_pose(out, POSE_FRONT, 0);
     }
 }
 
@@ -903,7 +876,7 @@ void player_reset_position(struct game *g, struct frame_output *out)
     d->y = starts[g->level.index + 1].y;
     d->move_throttle = 3;
     d->anim_delay = 2;
-    dave_set_pose(g, POSE_FRONT, 0, out);
+    dave_set_pose(out, POSE_FRONT, 0);
     d->anim_frame = 0;
     d->input_dir = DIR_NONE;
     d->facing = DIR_RIGHT;

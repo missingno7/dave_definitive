@@ -18,7 +18,7 @@ def::CatalogInstance player_content(const Session& s, def::VisualObject& visual,
     for (const auto& [id, look] : catalog.objects.at(player_object).looks) {
         if (id < dave_content::look(s.screen.mode) || id >= dave_content::look(s.screen.mode + 1)) continue;
         const auto& frames = std::get<def::CatalogClip>(look.form).frames;
-        for (const auto frame : {int(g.dave.pose_frame & 3), 0, 1, 2, 3}) {
+        for (const auto frame : {int(g.dave.anim_frame & 3), 0, 1, 2, 3}) {
             if (frames[frame].parts.front().item != visual.asset) continue;
             content.look = id;
             visual.animation = def::AnimationPhase{id, (frame + .5) / double(frames.size())};

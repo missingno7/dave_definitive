@@ -145,11 +145,10 @@ def::Sprite GameScene::sprite(const Session& s, uint64_t asset) {
         return PageArt::sprite(s.screen, asset);
     unsigned mode = uint16_t(asset >> 16), id = uint16_t(asset);
     int mask = int(asset >> 32) - 1;
-    const auto& meta = s.screen.images.at(mode).at(id);
-    const auto* image = s.art().find(key(mode, id));
-    const auto* stencil = mask >= 0 ? s.art().find(key(mode, mask)) : nullptr;
-    if (!image || (mask >= 0 && !stencil))
-        throw std::runtime_error("Missing scene art");
+    const auto& images = s.screen.images.at(mode);
+    const auto& meta = images.at(id);
+    const auto* image = meta.art;
+    const auto* stencil = mask >= 0 ? images.at(mask).art : nullptr;
     auto palette = s.screen.palettes[mode];
     if (!stencil && meta.kind == DATA_IMAGE_SPRITE)
         palette[0].a = 0;

@@ -15,8 +15,7 @@
  *    {3501, 7002} (U-M1 item 4); the original then reads offsets[5] = the
  *    first word of demo 0 (0x2002) as the stream position and plays the
  *    CGA tileset behind the bank as a demo on level 3;
- *  - `time(NULL)` is an input (state-model D7): input time, Borland time_t;
- *    srand takes its low 16 bits;
+ *  - `time(NULL)` is an input. srand takes its low 16 bits;
  *  - handle_menu_key is polled every 6 retraces on the title, and every
  *    retrace on the scores screen; its continuation resumes this same loop.
  */

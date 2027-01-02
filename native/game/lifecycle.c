@@ -1,7 +1,6 @@
 /* Program lifecycle translated from DAVE.C and CONFIG.C. All blocking reads
  * are resumable; file persistence and hardware capabilities are caller inputs.
- * U-M1: the comparison table truncates scores to 16 bits; the file keeps all
- * five decimal digits. Erasing initials does not clear their stored bytes. */
+ * Erasing initials does not clear their stored bytes. */
 #include <string.h>
 #include "lifecycle.h"
 #include "player.h"
@@ -44,16 +43,8 @@ void game_init(struct game *g, const struct resources *r, const uint8_t *image,
     g->buttons.fire_repeat = g->buttons.jetpack_repeat = 30;
     memcpy(g->levels, r->levels, sizeof g->levels);
     init_game_state(g, out);
-    for (int i = 0; i < SCORE_ENTRIES; i++) {
-        struct score_record *record = &g->score_file[i];
-        memcpy(record, image ? image + 9 * i : default_record, sizeof *record);
-        g->scores[i].level = (int8_t)record->level;
-        uint16_t score = 0;
-        for (int j = 0; j < 5; j++)
-            score = (uint16_t)(score * 10u + (int8_t)record->digits[j]);
-        g->scores[i].score16 = score;
-        memcpy(g->scores[i].initials, record->initials, 3);
-    }
+    for (int i = 0; i < SCORE_ENTRIES; i++)
+        memcpy(&g->score_file[i], image ? image + 9 * i : default_record, sizeof default_record);
     if (out && !image) out->scores_dirty = 1;
     g->mode = MODE_TITLE;           /* main's first outer-loop assignment */
 }
@@ -128,7 +119,7 @@ static void draw_panel(struct game *g, const struct settings *set, struct frame_
         out_draw(out, DRAW_PRINT_STRING, TEXT_PANEL_1 + row, 0, 0, 0);
         int count = row == 0 ? 3 : row == 1 ? 2 : 4;
         for (int col = 0; col < count; col++) {
-            int available = set ? set->available[row][col] : col < (row == 0 ? 3 : row == 1 ? 2 : 1);
+            int available = set->available[row][col];
             int pic = row == 0 ? (available ? col : col + 2) : row == 1 ? col + 5 :
                       col == 0 ? 7 : col == 1 ? (available ? 10 : 12) : (available ? col + 6 : 11);
             out_draw(out, DRAW_PIC, cols[col] * 8, rows[row] * 8, PIC_CONFIG, pic);
@@ -199,7 +190,6 @@ static void configure_control(struct game *g, struct frame_input *input, struct 
     case 4: goto resume_4;
     default: break;
     }
-    if (!set) SEQ_DONE();
     if (g->seq.panel.k == 0) {
         out_draw(out, DRAW_CENTERED_WINDOW, 22, 14, 0, 0);
         for (int text = TEXT_KEYBOARD_0; text <= TEXT_KEYBOARD_12; text++)
@@ -260,9 +250,9 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
     }
     flush_keys(input, out);
     out_sound(out, SOUND_PAUSE);
-    s->i = set ? set->video_mode : 3;
-    s->j = set ? set->sound_enabled : 1;
-    s->k = set ? set->control[0] : 0;
+    s->i = set->video_mode;
+    s->j = set->sound_enabled;
+    s->k = set->control[0];
     out_draw(out, DRAW_SET_VIDEO_MODE, 0, 0, 0, 0);
     out_draw(out, DRAW_TEXT_WINDOW, 0, 0, 39, 24);
     draw_panel(g, set, out);
@@ -274,12 +264,12 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
         int scan = (uint16_t)s->key >> 8;
         if (scan == 0x48 && --s->pos < 0) s->pos = 2;
         if (scan == 0x50 && ++s->pos > 2) s->pos = 0;
-        while (s->frame > 0 && set && !set->available[s->pos][s->frame]) s->frame--;
+        while (s->frame > 0 && !set->available[s->pos][s->frame]) s->frame--;
         if (scan == 0x4B || scan == 0x4D) {
             int delta = scan == 0x4B ? -1 : 1;
             do {
                 s->frame = (int16_t)((s->frame + delta + 4) % 4);
-            } while (set ? !set->available[s->pos][s->frame] : s->frame >= (s->pos == 0 ? 3 : s->pos == 1 ? 2 : 1));
+            } while (!set->available[s->pos][s->frame]);
         }
         if ((s->key & 255) == 13) {
             int old = s->pos == 0 ? s->i - 1 : s->pos == 1 ? s->j : s->k;
@@ -287,7 +277,7 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
                 out_draw(out, DRAW_CHAR, cols[old] + 1, rows[s->pos] + 3, ' ', 0);
                 if (s->pos == 0) {
                     s->i = (int16_t)(s->frame + 1);
-                    if (set) set->video_mode = s->i;
+                    set->video_mode = s->i;
                     out_draw(out, DRAW_SET_VIDEO_MODE, s->i, 0, 0, 0);
                     out_draw(out, DRAW_TEXT_WINDOW, 0, 0, 39, 24);
                     draw_panel(g, set, out);
@@ -301,10 +291,8 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
             out_draw(out, DRAW_CHAR, cols[s->frame] + 1, rows[s->pos] + 3, 15, 0);
         }
     } while ((s->key & 255) != 27);
-    if (set) {
-        set->video_mode = s->i; set->sound_enabled = s->j; set->control[0] = s->k;
-        out->settings_changed = 1;
-    }
+    set->video_mode = s->i; set->sound_enabled = s->j; set->control[0] = s->k;
+    out->settings_changed = 1;
     SEQ_CALL(PANEL_REDRAW, redraw_screen(g, input, out));
     out_sound(out, SOUND_RESUME);
     s->pc = 0;
@@ -369,6 +357,16 @@ void game_handle_menu(struct game *g, const struct resources *r, struct frame_in
     s->pc = 0;
 }
 
+/* The original compares the full new score with 16 bits of an old one, so
+ * 70000 points in the table give way to 4465 (U-M1 item 7). */
+static uint16_t score_to_beat(const struct score_record *record)
+{
+    int score = 0;
+    for (int i = 0; i < 5; i++)
+        score = score * 10 + (int8_t)record->digits[i];
+    return (uint16_t)score;
+}
+
 void game_check_high_score(struct game *g, const struct resources *r, struct frame_input *input,
                            struct frame_output *out)
 {
@@ -380,15 +378,9 @@ void game_check_high_score(struct game *g, const struct resources *r, struct fra
     default: break;
     }
     for (s->i = 0; s->i < SCORE_ENTRIES; s->i++) {
-        if (g->scores[s->i].score16 >= g->score) continue;
-        for (int j = SCORE_ENTRIES - 1; j > s->i; j--) {
-            g->scores[j] = g->scores[j - 1];
-            g->score_file[j] = g->score_file[j - 1];
-        }
-        g->scores[s->i].score16 = (uint16_t)g->score;
-        g->scores[s->i].level = (int16_t)(g->level.index + 1);
-        memset(g->scores[s->i].initials, 0, 3);
         struct score_record *record = &g->score_file[s->i];
+        if (score_to_beat(record) >= g->score) continue;
+        memmove(record + 1, record, (size_t)(SCORE_ENTRIES - 1 - s->i) * sizeof *record);
         memset(record->initials, 0, 3);
         record->level = (uint8_t)(g->level.index + 1);
         uint32_t score = g->score;
@@ -404,7 +396,7 @@ void game_check_high_score(struct game *g, const struct resources *r, struct fra
             SEQ_CALL(SCORE_INITIALS, wait_key_cursor(g, input, out));
             s->key = (int16_t)upper_ascii(g->seq.cursor.key);
             if (s->key >= ' ' && s->key <= 'Z' && s->n < 3) {
-                g->scores[s->i].initials[s->n++] = (char)s->key;
+                g->score_file[s->i].initials[s->n++] = (char)s->key;
                 out_draw(out, DRAW_CHAR, 18 + s->n, s->i * 2 + 10, s->key, 0);
                 out_draw(out, DRAW_TEXT_CURSOR, 19 + s->n, -1, -1, 0);
             }
@@ -415,7 +407,6 @@ void game_check_high_score(struct game *g, const struct resources *r, struct fra
                 out_draw(out, DRAW_TEXT_CURSOR, 19 + s->n, -1, -1, 0);
             }
         } while (s->key != '\r');
-        memcpy(g->score_file[s->i].initials, g->scores[s->i].initials, 3);
         out->scores_dirty = 1;
         SEQ_DONE();
     }
@@ -475,5 +466,5 @@ const char *game_initials(const struct game *g, int *row, int *length)
         return NULL;
     if (row) *row = entry->i;
     if (length) *length = entry->n;
-    return g->scores[entry->i].initials;
+    return g->score_file[entry->i].initials;
 }

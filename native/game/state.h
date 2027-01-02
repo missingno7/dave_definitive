@@ -1,17 +1,12 @@
 /*
- * The complete gameplay state of Dangerous Dave: one struct, owned by the
- * game layer (docs/state-model.md, approved with decisions D1-D7).
+ * The complete gameplay state of Dangerous Dave.
  *
- * Only gameplay state lives here. Presentation state (framebuffer, per-mode
- * sprite/tile ids, text cursor), settings (video mode, input device, key
- * bindings, sound on/off) and platform state (keyboard table, timers) live
- * in their own layers. Integer widths are the original's wherever a value is
- * observable (docs/state-model.md section 6); the arithmetic quirks are
- * written out where they occur, not hidden in the types.
+ * The picture, the settings and the keyboard table live in their own layers.
+ * Integer widths are the original's wherever a value can show it. The
+ * arithmetic quirks are written out where they occur, not hidden in the types.
  *
- * Field comments give the original global (docs/semantic-inventory.json id)
- * for traceability; only the test-only bridge (port/tests/bridge) maps them
- * to original addresses.
+ * Field comments give the original global. References like U-G2 or N2-6 are
+ * entries of the reconstruction's docs/UNDERSTANDING_LEDGER.md.
  */
 #ifndef DAVE_STATE_H
 #define DAVE_STATE_H
@@ -53,11 +48,6 @@ struct player {
     int16_t  anim_frame;     /* g_anim_frame: 0..3 */
     int16_t  anim_delay;     /* g_anim_delay */
     int16_t  death_timer;    /* g_bonus_timer (misnamed historically) */
-    /* Pose/frame replacing the per-mode sprite ids g_dave_sprite (DS 0x573E)
-     * and g_dave_mask (DS 0x57E4) (D3): what Dave looks like, chosen by the
-     * game logic; present/ (and the bridge) map it to the per-mode ids. */
-    uint8_t  pose;           /* enum dave_pose (data:g_dave_sprite + data:g_dave_mask) */
-    uint8_t  pose_frame;     /* frame 0..3 within an animated pose (0 for still poses) */
 };
 
 struct inventory {
@@ -68,16 +58,12 @@ struct inventory {
     int16_t fuel_tick;       /* g_fuel_tick: 15 .. 1 */
 };
 
-struct monster {             /* g_monsters (struct of arrays in the original) */
+struct monster {             /* g_monsters */
     int16_t  active, x, y;   /* x in view pixels */
     uint16_t path_pos;       /* byte index into the level's monster path */
     int16_t  reload, anim_count, anim_frame, fire_count, move_count;
-    int16_t  shown_frame;    /* g_monsters.sprite as a mode-independent frame (D3, state-model
-                                section 5): the anim_frame the monster was last drawn with,
-                                which move_monsters erases next; MONSTER_FRAME_UNKNOWN when an
-                                imported sprite id decodes to no frame */
+    int16_t  shown_frame;    /* the anim_frame the monster was last drawn with */
 };
-#define MONSTER_FRAME_UNKNOWN (-1)
 
 struct shot {                /* g_shots */
     int16_t active, x, y, dir, frame;
@@ -109,26 +95,16 @@ struct demo_playback {
     int8_t  idle_run;        /* g_demo_repeat: 8-bit, wraps */
 };
 
-struct score_entry {         /* g_hiscores */
-    int16_t  level;          /* 1-based; 11 = game won */
-    uint16_t score16;        /* the original stores and compares 16 bits (U-M1 item 7) */
-    char     initials[3];
-};
-
-/* g_hiscore_buf / DSCORES.DAV, in file order. The five numeric digit bytes
- * cannot be recovered from score_entry.score16 (e.g. 99999 and 34463).
- * Keep the file table separate: input_initials edits the comparison table's
- * name first, then copies it here only when Enter is pressed. */
+/* DSCORES.DAV, in file order. */
 struct score_record {
-    uint8_t level;
-    uint8_t digits[5];
+    uint8_t level;           /* 1-based; 11 = game won */
+    uint8_t digits[5];       /* 0..9, the highest first */
     char initials[3];
 };
 _Static_assert(sizeof(struct score_record) == 9, "DSCORES.DAV record must be byte-exact");
 
-/* Continuations replace locals retained on the original C stack across waits.
- * Frames are named by routine: no pointers, emulated stack or memory image.
- * pc is a source continuation; other words are loop counters/locals only. */
+/* A routine that waits keeps its place (pc) and its loop counters here, and
+ * goes on from there with the next step (sequence.h). */
 struct sequence_frame {
     uint16_t pc;
     int16_t i, j, k, n, step, moved, right, pos, frame, key;
@@ -170,8 +146,7 @@ struct game {
     struct explosion explosions[EXPLOSION_COUNT];
     struct buttons buttons;
     struct demo_playback demo;
-    struct score_entry scores[SCORE_ENTRIES];
-    struct score_record score_file[SCORE_ENTRIES]; /* exact DSCORES.DAV bytes */
+    struct score_record score_file[SCORE_ENTRIES];
     struct sequence seq;
 };
 
@@ -182,25 +157,10 @@ static inline int level_start(const struct game *g)
     return (g->level.index + 1) * LEVEL_RECORD_BYTES;
 }
 
-/* The live map of the current level (D8). */
+/* The live map of the current level. */
 static inline int8_t (*level_live_map(struct game *g))[LEVEL_COLS]
 {
     return (int8_t (*)[LEVEL_COLS])(g->levels + level_start(g) + LEVEL_PATH_BYTES);
 }
-
-/* What Dave looks like (struct player.pose), named after the original's
- * per-mode sprite/mask tables (src/DAVE.C). Animated poses index a frame
- * 0..3 of g_sprite_sets[set][mode][frame] (frames 1 and 3 share a picture). */
-enum dave_pose {
-    POSE_UNSET = 0,          /* no sprite chosen yet (g_dave_sprite 0 before the first level) */
-    POSE_FRONT = 1,          /* g_spr_dave_front / g_mask_dave_front */
-    POSE_WALK_LEFT = 2,      /* g_sprite_sets[9] / [10] */
-    POSE_WALK_RIGHT = 3,     /* g_sprite_sets[11] / [12] */
-    POSE_JUMP_LEFT = 4,      /* g_spr_jump_left / g_mask_jump_left */
-    POSE_JUMP_RIGHT = 5,     /* g_spr_jump_right / g_mask_jump_right */
-    POSE_CLIMB = 6,          /* g_sprite_sets[7] / [8] */
-    POSE_JET_RIGHT = 7,      /* g_sprite_sets[3] / [4] */
-    POSE_JET_LEFT = 8,       /* g_sprite_sets[5] / [6] */
-};
 
 #endif

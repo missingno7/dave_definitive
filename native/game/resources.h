@@ -6,9 +6,6 @@
  * pairs, 0xEA restarts the path) and the pristine 10x100 tile map. The game
  * plays on its own copy (struct game.levels). Each load backs up that
  * visit's live map so further pickups can be undone when Dave leaves.
- *
- * Who fills it: the platform layer from the user's DAVE.EXE data (via the
- * resource readers), or the test bridge from an oracle snapshot.
  */
 #ifndef DAVE_RESOURCES_H
 #define DAVE_RESOURCES_H
