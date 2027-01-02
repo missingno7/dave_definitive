@@ -29,7 +29,7 @@ static void wait_on_level_minus_one(const char* data, int mode) {
     g.dave.x = 1;
     g.dave.y = 0;
     bool low = false;
-    for (int i = 0; i < 66000; ++i) {
+    for (int i = 0; i < 66200; ++i) {
         input.dir = g.seq.wait_input.pc ? DIR_E : DIR_NONE;
         s.step(input, false);
         s.apply_picture();
@@ -37,7 +37,22 @@ static void wait_on_level_minus_one(const char* data, int mode) {
         for (const auto& monster : g.monsters)
             low |= monster.active && monster.y < PRESENT_HEIGHT && monster.y + 16 > PRESENT_HEIGHT;
     }
-    CHECK(low && g.level.index == -1 && g.lives == 2);
+    // The timer gave him back, and the ground there killed him soon after.
+    CHECK(low && g.level.index == -1 && g.lives == 1);
+}
+
+// A map byte past the 53 tiles shows what follows them in memory. In VGA that is the first sprite with its size.
+static void tiles_past_the_last(const Session& s, int mode) {
+    const auto& images = s.screen.images[mode - 1];
+    const auto picture = [&](int number) { return images.at(std::size_t(present_tile_image(&s.screen, number))); };
+    for (int number = 0; number < 256; ++number)
+        CHECK(picture(number).kind == DATA_IMAGE_TILE && picture(number).width == 16);
+    if (mode != 3) return;
+    const auto& tile = *picture(present_tile_count).art;
+    const auto& sprite = images[present_tile_count];
+    CHECK(sprite.kind == DATA_IMAGE_SPRITE);
+    CHECK(tile.pixels[0] == sprite.width && !tile.pixels[1] && tile.pixels[2] == sprite.height && !tile.pixels[3]);
+    CHECK(std::equal(tile.pixels.begin() + 4, tile.pixels.end(), sprite.art->pixels.begin()));
 }
 
 int main(int argc, char** argv) {
@@ -51,6 +66,7 @@ int main(int argc, char** argv) {
         auto reference_cfg = cfg;
         auto s = std::make_unique<Session>(argv[1], cfg, fs::path{}, false);
         auto reference = std::make_unique<Session>(argv[1], reference_cfg, fs::path{}, false);
+        tiles_past_the_last(*s, mode);
         GameScene scene;
         frame_input input{};
         input.dir = DIR_NONE;

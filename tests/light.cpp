@@ -75,6 +75,48 @@ void check_light(client::Window& w, client::Window& plain_window, def::Box area)
         }
 }
 
+// The black ground of a shining tile belongs to the air around it. Without the glow it would be a dark square.
+void check_grounds(client::Window& w, def::Box area) {
+    for (const bool smooth : {false, true})
+        for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
+            for (const int level : {2, 4}) {
+                w.values.interpolate = smooth;
+                enter(w, mode, level, 0);
+                const auto plain = draw(w, area, false), lit = draw(w, area, true);
+                const auto world = w.scene.sample(0, false);
+                int grounds = 0;
+                for (const auto i : w.shining) {
+                    const auto& tile = world.objects[i];
+                    if (tile.id.slot < 100 || tile.position.x < 0 || tile.position.x >= 320) continue;
+                    const auto at = std::size_t(line(int(tile.position.y) + 2, area)) * area.w + int(tile.position.x + 2) * area.w / 320;
+                    const auto black = plain[at], glowing = lit[at];
+                    if (black.r + black.g + black.b) continue;
+                    CHECK(glowing.r + glowing.g + glowing.b > 0);
+                    ++grounds;
+                }
+                CHECK(grounds);
+            }
+    w.values.interpolate = false;
+}
+
+// The lamp of an explosion goes out with it.
+void check_explosion(client::Window& w) {
+    for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode) {
+        enter(w, mode, 2, 0);
+        const auto shine = [&](int life) {
+            w.session->state.explosions[0] = {.active = 1, .x = 80, .y = 80, .life = int16_t(life), .anim = EXPLOSION_FRAME_TICKS};
+            w.session->out = {};
+            w.publish();
+            w.collect_lamps(w.scene.sample(0, false), 0);
+            const auto& lamp = w.lamps.back();
+            CHECK(lamp.x > 80 && lamp.x < 100);
+            return lamp.color.r * int(lamp.color.a);
+        };
+        const int first = shine(EXPLOSION_LIFE), middle = shine(EXPLOSION_LIFE - 2 * EXPLOSION_FRAME_TICKS), last = shine(1);
+        CHECK(first > middle && middle > last && last < first / 8);
+    }
+}
+
 // Help, prompts and the high scores lie over the world. Light around them must not reach the text.
 void check_windows(client::Window& w, def::Box area) {
     const auto step = [&](int key) {
@@ -187,6 +229,40 @@ void check_full_light(client::Window& w, def::Box area) {
     }
 }
 
+// Dave walks in front of what shines, whatever art the two have.
+void check_hero_before_lamps(client::Window& w, def::Box area) {
+    int compared = 0;
+    for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
+        for (const int level : {2, 4}) {
+            enter(w, mode, level, 0);
+            for (int column = 1; column < VIEW_COLUMNS - 1; ++column)
+                for (int row = 1; row < LEVEL_ROWS - 1; ++row) {
+                    if (!w.scene_pack.light(GameScene::tile_key(mode, w.tile_at(column, row))) || w.solid(column * 16, row * 16)) continue;
+                    auto& s = *w.session;
+                    s.state.dave.x = int16_t(column * 16 - 2);
+                    s.state.dave.y = int16_t((row + 1) * 16);
+                    s.out = {};
+                    out_level_view(&s.out, &s.state);
+                    draw_actors(&s.state, &s.out);
+                    s.apply_picture();
+                    w.publish();
+                    const auto plain = draw(w, area, false), lit = draw(w, area, true);
+                    const auto world = w.scene.sample(0, false);
+                    const auto dave = std::ranges::find(world.objects, std::uint64_t(DAVE_VISUAL_SLOT), [](const auto& object) { return object.id.slot; });
+                    CHECK(dave != world.objects.end());
+                    // The room can be darker beside a wall, but no lamp covers him.
+                    for (int y = s.state.dave.y + 2; y < s.state.dave.y + 14; ++y)
+                        for (int x = s.state.dave.x + 4; x < s.state.dave.x + 12; ++x) {
+                            const auto at = std::size_t(line(y, area)) * area.w + x * area.w / 320;
+                            CHECK(lit[at].r <= plain[at].r && lit[at].g <= plain[at].g && lit[at].b <= plain[at].b);
+                            CHECK(lit[at].r >= plain[at].r / 4 && lit[at].g >= plain[at].g / 4 && lit[at].b >= plain[at].b / 4);
+                            ++compared;
+                        }
+                }
+        }
+    CHECK(compared > 1000);
+}
+
 // Art that was painted for VGA appears in the colours of the other adapters, with light and without.
 void check_adapters(client::Window& w, def::Box area) {
     w.values.hd = true;
@@ -234,6 +310,53 @@ void check_adapters(client::Window& w, def::Box area) {
         CHECK(twins);
     }
 }
+
+// The images of two adapters can differ in size. A painting equal to the VGA image must land where the other one draws.
+void check_places(client::Window& w) {
+    def::PackLayer painted;
+    for (const auto& [id, item] : w.faithful_art->items())
+        if (item.name.starts_with("vga/") && item.kind != def::PackKind::layer && !item.frames.empty())
+            painted.replacements.emplace(id, item);
+    const auto edges = [](const def::Image& image, double scale) {
+        std::array<double, 4> box{1e9, 1e9, 0, 0};
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixel(x, y).a)
+                    box = {std::min(box[0], x / scale), std::min(box[1], y / scale),
+                           std::max(box[2], (x + 1) / scale), std::max(box[3], (y + 1) / scale)};
+        return box;
+    };
+    for (const unsigned mode : {DATA_MODE_CGA, DATA_MODE_EGA}) {
+        def::PackLayer twins;
+        CHECK(add_adapter_art(twins, *w.faithful_art, std::span(&painted, 1), mode, w.session->screen.palettes[mode]));
+        int moved = 0;
+        for (const auto& [id, twin] : twins.replacements) {
+            const auto* own = w.faithful_art->find(id);
+            const auto* vga = w.faithful_art->find("vga/" + own->name.substr(4));
+            CHECK(own && vga);
+            if ((vga->width == own->width && vga->height == own->height) || own->frames.size() != 1) continue;
+            const auto drawn = edges(*own->frames[0], 1), shown = edges(*twin.frames[0], Inks::fineness);
+            for (int side = 0; side < 4; ++side)
+                if (std::abs(drawn[side] - shown[side]) > 1)
+                    throw std::runtime_error(own->name + " is misplaced by " + std::to_string(shown[side] - drawn[side]));
+            ++moved;
+        }
+        CHECK(moved);
+    }
+}
+
+// No output size mixes colours that the adapter does not have.
+void check_inks(client::Window& w, def::Box area) {
+    for (const unsigned mode : {DATA_MODE_CGA, DATA_MODE_EGA}) {
+        const auto inks = adapter_inks(w.session->screen.palettes[mode], mode);
+        for (const int level : {2, 4})
+            for (const bool lighting : {false, true}) {
+                enter(w, mode, level, 0);
+                for (const auto color : draw(w, area, lighting))
+                    CHECK(std::ranges::any_of(inks, [&](auto ink) { return ink.r == color.r && ink.g == color.g && ink.b == color.b; }));
+            }
+    }
+}
 } // namespace
 
 // light DATA [PACK]
@@ -255,16 +378,26 @@ int main(int argc, char** argv) try {
         window->values.frame_scale = def::FrameScale::stretch;
     }
     CHECK(!w.values.lighting);
-    if (argc == 3) check_adapters(w, area);
+    if (argc == 3) {
+        check_adapters(w, area);
+        const def::Box uneven{0, 0, 700, 523};
+        CHECK(SDL_SetWindowSize(w.display.window(), uneven.w, uneven.h));
+        w.ui.update();
+        check_inks(w, uneven);
+    }
     else {
         check_light(w, plain, area);
         check_windows(w, area);
+        check_grounds(w, area);
+        check_explosion(w);
+        check_places(w);
         for (const def::Box size : {area, def::Box{0, 0, 800, 600}}) {
             client::Window fresh(opts, {});
             CHECK(SDL_SetWindowSize(fresh.display.window(), size.w, size.h));
             fresh.ui.update();
             fresh.values.frame_scale = def::FrameScale::stretch;
             check_full_light(fresh, size);
+            check_hero_before_lamps(fresh, size);
         }
     }
     return 0;
