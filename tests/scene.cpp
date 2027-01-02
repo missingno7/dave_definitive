@@ -1,4 +1,7 @@
 #include "scene.hpp"
+extern "C" {
+#include "world.h"
+}
 #include <cstring>
 #include <iostream>
 #include <set>
@@ -8,10 +11,40 @@
             throw std::runtime_error(#expr);                                                                 \
     } while (0)
 
+// Who leaves level 6 through its ceiling waits a quarter of an hour on level -1. Its monsters read on through the
+// bytes of the levels and wander anywhere, also across the last line of the screen. Every retrace must be drawn.
+static void wait_on_level_minus_one(const char* data, int mode) {
+    settings cfg{};
+    settings_default(&cfg);
+    cfg.video_mode = int16_t(mode);
+    Session s(data, cfg, fs::path{}, false);
+    GameScene scene;
+    frame_input input{};
+    input.dir = DIR_NONE;
+    auto& g = s.state;
+    g.mode = MODE_PLAY;
+    g.level.index = 5;
+    s.out = {};
+    load_level(&g, &s.rules(), &s.out);
+    g.dave.x = 1;
+    g.dave.y = 0;
+    bool low = false;
+    for (int i = 0; i < 66000; ++i) {
+        input.dir = g.seq.wait_input.pc ? DIR_E : DIR_NONE;
+        s.step(input, false);
+        s.apply_picture();
+        scene.publish(s);
+        for (const auto& monster : g.monsters)
+            low |= monster.active && monster.y < PRESENT_HEIGHT && monster.y + 16 > PRESENT_HEIGHT;
+    }
+    CHECK(low && g.level.index == -1 && g.lives == 2);
+}
+
 int main(int argc, char** argv) {
     if (argc != 2)
         return 2;
     for (int mode = 1; mode <= 3; mode++) {
+        wait_on_level_minus_one(argv[1], mode);
         settings cfg{};
         settings_default(&cfg);
         cfg.video_mode = mode;

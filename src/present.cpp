@@ -210,8 +210,8 @@ static int blit(present* p, int x, int y, int id, int xor_pixels) {
         return 1;
     x = aligned_x(p, x);
     int h = uint8_t(im->height);
-    if (p->mode != DATA_MODE_EGA && y + h > 200)
-        return 0;
+    if (p->mode != DATA_MODE_EGA)
+        h = std::min(h, PRESENT_HEIGHT - y);
     if (h && xor_pixels)
         def::stamp({p->pixels, PRESENT_WIDTH, PRESENT_HEIGHT}, x, y, {im->art->pixels, im->art->width, h}, {.blend = IndexBlend::Xor});
     else spill(p, x, y, *im->art, h);
