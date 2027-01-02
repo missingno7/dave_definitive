@@ -24,13 +24,7 @@ void settings_default(struct settings *set)
     memset(set, 0, sizeof *set);
     set->video_mode = 3;
     set->sound_enabled = 1;
-    set->mouse_deadzone = 5;
-    set->control[1] = 2;
-    set->joy_xmin[0] = set->joy_ymin[0] = 20;
-    set->joy_xmax[0] = 60; set->joy_ymax[0] = 50;
     memcpy(set->keys, keys, sizeof keys);
-    set->available[0][0] = set->available[0][1] = set->available[0][2] = 1;
-    set->available[1][0] = set->available[1][1] = set->available[2][0] = 1;
 }
 
 void game_init(struct game *g, const struct resources *r, const uint8_t *image,
@@ -107,131 +101,68 @@ static void show_help_page(int page, struct frame_output *out)
         out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
 }
 
-static void draw_panel(struct game *g, const struct settings *set, struct frame_output *out)
+/* The panel has a row each for the adapter, the sound and the control. This
+ * PC has all three adapters, and a keyboard but no mouse and no joysticks. */
+enum { ROW_VIDEO, ROW_SOUND, ROW_CONTROL, PANEL_ROWS };
+static const int panel_cols[4] = {14,20,26,32}, panel_rows[PANEL_ROWS] = {4,9,14};
+static const int panel_choices[PANEL_ROWS] = {3, 2, 1};
+
+static void draw_panel(struct game *g, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.panel;
-    static const int cols[4] = {14,20,26,32}, rows[3] = {4,9,14};
+    static const int8_t icons[PANEL_ROWS][4] = {{0, 1, 2, -1}, {5, 6, -1, -1}, {7, 12, 11, 11}};
+    const int *cols = panel_cols, *rows = panel_rows;
     out_draw(out, DRAW_TEXT_CURSOR, 8, 2, 1, 0);
     out_draw(out, DRAW_TEXT_XOR, 0, 0, 0, 0);
     out_draw(out, DRAW_PRINT_STRING, TEXT_PANEL_0, 0, 0, 0);
-    for (int row = 0; row < 3; row++) {
+    for (int row = 0; row < PANEL_ROWS; row++) {
         out_draw(out, DRAW_TEXT_CURSOR, 2, rows[row] + 2, -1, 0);
         out_draw(out, DRAW_PRINT_STRING, TEXT_PANEL_1 + row, 0, 0, 0);
-        int count = row == 0 ? 3 : row == 1 ? 2 : 4;
-        for (int col = 0; col < count; col++) {
-            int available = set->available[row][col];
-            int pic = row == 0 ? (available ? col : col + 2) : row == 1 ? col + 5 :
-                      col == 0 ? 7 : col == 1 ? (available ? 10 : 12) : (available ? col + 6 : 11);
-            out_draw(out, DRAW_PIC, cols[col] * 8, rows[row] * 8, PIC_CONFIG, pic);
-        }
+        for (int col = 0; col < 4 && icons[row][col] >= 0; col++)
+            out_draw(out, DRAW_PIC, cols[col] * 8, rows[row] * 8, PIC_CONFIG, icons[row][col]);
     }
-    out_draw(out, DRAW_CHAR, cols[s->i - 1] + 1, rows[0] + 3, 15, 0);
-    out_draw(out, DRAW_CHAR, cols[s->j] + 1, rows[1] + 3, 15, 0);
-    out_draw(out, DRAW_CHAR, cols[s->k] + 1, rows[2] + 3, 15, 0);
+    out_draw(out, DRAW_CHAR, cols[s->i - 1] + 1, rows[ROW_VIDEO] + 3, 15, 0);
+    out_draw(out, DRAW_CHAR, cols[s->j] + 1, rows[ROW_SOUND] + 3, 15, 0);
+    out_draw(out, DRAW_CHAR, cols[0] + 1, rows[ROW_CONTROL] + 3, 15, 0);
     out_draw(out, DRAW_TEXT_CURSOR, 1, 21, -1, 0);
     for (int text = TEXT_PANEL_4; text <= TEXT_PANEL_6; text++)
         out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
 }
 
-static void calibrate_joystick(struct game *g, struct frame_input *input, struct frame_output *out)
-{
-    struct calibration_sequence *s = &g->seq.calibration;
-    struct settings *set = input->settings;
-    switch (s->pc) {
-    case 1: goto resume_1; case 2: goto resume_2; case 3: goto resume_3;
-    case 4: goto resume_4; case 5: goto resume_5; default: break;
-    }
-    s->stick = (int16_t)(g->seq.panel.k - 2);
-    out_draw(out, DRAW_CENTERED_WINDOW, 24, 9, 0, 0);
-    for (int text = TEXT_JOYSTICK_0; text <= TEXT_JOYSTICK_4; text++)
-        out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
-    s->color = 15;
-    do {
-        out_draw(out, DRAW_CHAR, -1, -1, s->color, 0);
-        for (s->i = 0; s->i < 3; s->i++) { SEQ_WAIT(1); }
-        if (++s->color == 23) s->color = 15;
-        s->x1 = input->joystick[s->stick].x; s->y1 = input->joystick[s->stick].y;
-        if (input->escape_down) goto done;
-    } while (input->joystick[s->stick].fire != 1);
-    out_draw(out, DRAW_CHAR, -1, -1, ' ', 0);
-    while (input->joystick[s->stick].fire != 0) { SEQ_IDLE(2); }
-    for (s->i = 0; s->i < 2; s->i++) { SEQ_WAIT(3); }
-    for (int text = TEXT_JOYSTICK_5; text <= TEXT_JOYSTICK_7; text++)
-        out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
-    do {
-        out_draw(out, DRAW_CHAR, -1, -1, s->color, 0);
-        for (s->i = 0; s->i < 3; s->i++) { SEQ_WAIT(4); }
-        if (++s->color == 23) s->color = 15;
-        s->x2 = input->joystick[s->stick].x; s->y2 = input->joystick[s->stick].y;
-        if (input->escape_down) goto done;
-    } while (input->joystick[s->stick].fire != 1);
-    out_draw(out, DRAW_CHAR, -1, -1, ' ', 0);
-    while (input->joystick[s->stick].fire != 0) { SEQ_IDLE(5); }
-    int dx = (int16_t)(s->x2 - s->x1) / 4, dy = (int16_t)(s->y2 - s->y1) / 4;
-    set->joy_xmin[s->stick] = (int16_t)(s->x1 + dx);
-    set->joy_xmax[s->stick] = (int16_t)(s->x2 - dx);
-    set->joy_ymin[s->stick] = (int16_t)(s->y1 + dy);
-    set->joy_ymax[s->stick] = (int16_t)(s->y2 - dy);
-    out->settings_changed = 1;
-done:
-    flush_keys(input, out);
-    out_draw(out, DRAW_CLEAR_TEXT_WINDOW, 0, 0, 0, 0);
-    s->pc = 0;
-}
-
-static void configure_control(struct game *g, struct frame_input *input, struct frame_output *out)
+static void configure_keys(struct game *g, struct frame_input *input, struct frame_output *out)
 {
     struct sequence_frame *s = &g->seq.config;
     struct settings *set = input->settings;
     switch (s->pc) {
     case 1: goto resume_1;
     case BINDING_SCAN: goto resume_BINDING_SCAN;
-    case 3: goto resume_3;
-    case 4: goto resume_4;
     default: break;
     }
-    if (g->seq.panel.k == 0) {
-        out_draw(out, DRAW_CENTERED_WINDOW, 22, 14, 0, 0);
-        for (int text = TEXT_KEYBOARD_0; text <= TEXT_KEYBOARD_12; text++)
-            out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
-        for (int i = 0; i < 10; i++) {
-            out_draw(out, DRAW_TEXT_CURSOR, 22, i + 7, -1, 0);
-            out_draw(out, DRAW_KEY_NAME, set->keys[i], 0, 0, 0);
-        }
-        do {
-            out_draw(out, DRAW_TEXT_CURSOR, 29, 18, -1, 0); /* savex/savey after the prompt */
-            SEQ_CALL(1, wait_key_cursor(g, input, out));
-            s->key = g->seq.cursor.key & 255;
-            if (s->key < '0' || s->key > '9') break;
-            s->n = s->key - '0';
-            out_draw(out, DRAW_CHAR, -1, -1, s->key, 0);
-            out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_13, 0, 0, 0);
-            flush_keys(input, out);
-            while ((s->key = input->held_scan) == 0) { SEQ_IDLE(BINDING_SCAN); }
-            flush_keys(input, out);
-            out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_14, 0, 0, 0);
-            set->keys[s->n] = (uint8_t)s->key;
-            out->settings_changed = 1;
-            out_draw(out, DRAW_TEXT_CURSOR, 22, s->n + 7, -1, 0);
-            out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_15, 0, 0, 0);
-            out_draw(out, DRAW_TEXT_CURSOR, 22, -1, -1, 0);
-            out_draw(out, DRAW_KEY_NAME, s->key, 0, 0, 0);
-            s->key = '0';
-        } while (s->key >= '0' && s->key <= '9');
-    } else if (g->seq.panel.k == 1) {
-        out_draw(out, DRAW_CENTERED_WINDOW, 24, 5, 0, 0);
-        for (int text = TEXT_MOUSE_0; text <= TEXT_MOUSE_4; text++)
-            out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
-        do {
-            SEQ_CALL(3, wait_key_cursor(g, input, out));
-            s->key = g->seq.cursor.key & 255;
-            if (s->key == 27) s->key = '5';
-        } while (s->key < '1' || s->key > '9');
-        set->mouse_deadzone = (int16_t)(15 - (s->key - '0'));
-        out->settings_changed = out->reset_mouse = 1;
-    } else {
-        SEQ_CALL(4, calibrate_joystick(g, input, out));
-        SEQ_DONE();
+    out_draw(out, DRAW_CENTERED_WINDOW, 22, 14, 0, 0);
+    for (int text = TEXT_KEYBOARD_0; text <= TEXT_KEYBOARD_12; text++)
+        out_draw(out, DRAW_PRINT_STRING, text, 0, 0, 0);
+    for (int i = 0; i < 10; i++) {
+        out_draw(out, DRAW_TEXT_CURSOR, 22, i + 7, -1, 0);
+        out_draw(out, DRAW_KEY_NAME, set->keys[i], 0, 0, 0);
+    }
+    for (;;) {
+        out_draw(out, DRAW_TEXT_CURSOR, 29, 18, -1, 0); /* savex/savey after the prompt */
+        SEQ_CALL(1, wait_key_cursor(g, input, out));
+        s->key = g->seq.cursor.key & 255;
+        if (s->key < '0' || s->key > '9') break;
+        s->n = s->key - '0';
+        out_draw(out, DRAW_CHAR, -1, -1, s->key, 0);
+        out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_13, 0, 0, 0);
+        flush_keys(input, out);
+        while ((s->key = input->held_scan) == 0) { SEQ_IDLE(BINDING_SCAN); }
+        flush_keys(input, out);
+        out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_14, 0, 0, 0);
+        set->keys[s->n] = (uint8_t)s->key;
+        out->settings_changed = 1;
+        out_draw(out, DRAW_TEXT_CURSOR, 22, s->n + 7, -1, 0);
+        out_draw(out, DRAW_PRINT_STRING, TEXT_KEYBOARD_15, 0, 0, 0);
+        out_draw(out, DRAW_TEXT_CURSOR, 22, -1, -1, 0);
+        out_draw(out, DRAW_KEY_NAME, s->key, 0, 0, 0);
     }
     out_draw(out, DRAW_CLEAR_TEXT_WINDOW, 0, 0, 0, 0);
     s->pc = 0;
@@ -241,7 +172,7 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
 {
     struct sequence_frame *s = &g->seq.panel;
     struct settings *set = input->settings;
-    static const int cols[4] = {14,20,26,32}, rows[3] = {4,9,14};
+    const int *cols = panel_cols, *rows = panel_rows;
     switch (s->pc) {
     case 1: goto resume_1;
     case 2: goto resume_2;
@@ -252,46 +183,42 @@ static void control_panel(struct game *g, struct frame_input *input, struct fram
     out_sound(out, SOUND_PAUSE);
     s->i = set->video_mode;
     s->j = set->sound_enabled;
-    s->k = set->control[0];
     out_draw(out, DRAW_SET_VIDEO_MODE, 0, 0, 0, 0);
     out_draw(out, DRAW_TEXT_WINDOW, 0, 0, 39, 24);
-    draw_panel(g, set, out);
+    draw_panel(g, out);
     s->pos = 0; s->frame = (int16_t)(s->i - 1);
     do {
         out_draw(out, DRAW_TEXT_CURSOR, cols[s->frame] + 2, rows[s->pos] + 3, -1, 0);
         SEQ_CALL(1, wait_key_cursor(g, input, out));
         s->key = g->seq.cursor.key;
-        int scan = (uint16_t)s->key >> 8;
-        if (scan == 0x48 && --s->pos < 0) s->pos = 2;
-        if (scan == 0x50 && ++s->pos > 2) s->pos = 0;
-        while (s->frame > 0 && !set->available[s->pos][s->frame]) s->frame--;
-        if (scan == 0x4B || scan == 0x4D) {
-            int delta = scan == 0x4B ? -1 : 1;
-            do {
-                s->frame = (int16_t)((s->frame + delta + 4) % 4);
-            } while (!set->available[s->pos][s->frame]);
-        }
+        const int scan = (uint16_t)s->key >> 8;
+        if (scan == 0x48) s->pos = (int16_t)((s->pos + PANEL_ROWS - 1) % PANEL_ROWS);
+        if (scan == 0x50) s->pos = (int16_t)((s->pos + 1) % PANEL_ROWS);
+        const int choices = panel_choices[s->pos];
+        if (s->frame >= choices) s->frame = (int16_t)(choices - 1);
+        if (scan == 0x4B) s->frame = (int16_t)((s->frame + choices - 1) % choices);
+        if (scan == 0x4D) s->frame = (int16_t)((s->frame + 1) % choices);
         if ((s->key & 255) == 13) {
-            int old = s->pos == 0 ? s->i - 1 : s->pos == 1 ? s->j : s->k;
-            if (s->pos != 0 || old != s->frame) {
+            const int old = s->pos == ROW_VIDEO ? s->i - 1 : s->pos == ROW_SOUND ? s->j : 0;
+            if (s->pos != ROW_VIDEO || old != s->frame) {
                 out_draw(out, DRAW_CHAR, cols[old] + 1, rows[s->pos] + 3, ' ', 0);
-                if (s->pos == 0) {
+                if (s->pos == ROW_VIDEO) {
                     s->i = (int16_t)(s->frame + 1);
                     set->video_mode = s->i;
                     out_draw(out, DRAW_SET_VIDEO_MODE, s->i, 0, 0, 0);
                     out_draw(out, DRAW_TEXT_WINDOW, 0, 0, 39, 24);
-                    draw_panel(g, set, out);
-                } else if (s->pos == 1) s->j = s->frame;
-                else {
-                    s->k = s->frame;
-                    SEQ_CALL(2, configure_control(g, input, out));
-                    draw_panel(g, set, out);
+                    draw_panel(g, out);
+                } else if (s->pos == ROW_SOUND) {
+                    s->j = s->frame;
+                } else {
+                    SEQ_CALL(2, configure_keys(g, input, out));
+                    draw_panel(g, out);
                 }
             }
             out_draw(out, DRAW_CHAR, cols[s->frame] + 1, rows[s->pos] + 3, 15, 0);
         }
     } while ((s->key & 255) != 27);
-    set->video_mode = s->i; set->sound_enabled = s->j; set->control[0] = s->k;
+    set->sound_enabled = s->j;
     out->settings_changed = 1;
     SEQ_CALL(PANEL_REDRAW, redraw_screen(g, input, out));
     out_sound(out, SOUND_RESUME);

@@ -107,7 +107,6 @@ int main(int argc, char** argv) {
             throw std::runtime_error(error);
         settings config{};
         settings_default(&config);
-        config.control[1] = 0;
         Simulation simulation(assets.game, assets.sounds, config);
         Inputs inputs;
         snapshot(log, simulation.state, 0);

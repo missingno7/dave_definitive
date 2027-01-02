@@ -73,7 +73,6 @@ int main(int argc, char** argv) {
         return 0;
     settings cfg{};
     settings_default(&cfg);
-    cfg.control[1] = 0;
     auto reference_cfg = cfg;
     auto a = std::make_unique<Session>(argv[1], cfg, fs::path{}, true);
     auto b = std::make_unique<Session>(argv[1], reference_cfg, fs::path{}, true);

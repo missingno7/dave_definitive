@@ -86,7 +86,6 @@ int main(int argc, char** argv) {
 #endif
         settings cfg{};
         settings_default(&cfg);
-        cfg.control[1] = 0;
         if (opt.video)
             cfg.video_mode = int16_t(opt.video);
         auto game = std::make_unique<Session>(opt.data, cfg, opt.data / "DSCORES.DAV", false);

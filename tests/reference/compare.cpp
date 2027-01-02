@@ -13,7 +13,6 @@ int main(int argc, char** argv) {
         settings cfg{};
         settings_default(&cfg);
         cfg.video_mode = mode;
-        cfg.control[1] = 0;
         auto s = std::make_unique<Session>(argv[1], cfg, fs::path{}, false);
         if (!reference_init(&source->data, mode - 1) || !reference_frame(&s->out))
             return 3;

@@ -15,7 +15,6 @@ struct Values {
 inline Values defaults() {
     Values v;
     settings_default(&v.native);
-    v.native.control[1] = 0;
     return v;
 }
 

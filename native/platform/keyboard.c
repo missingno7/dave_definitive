@@ -103,7 +103,6 @@ void keyboard_sample(const struct keyboard *keyboard, const struct settings *set
 {
     input_from_keyboard(input, keyboard->down, settings->keys);
     input->key = (int16_t)keyboard->pending;
-    input->escape_down = keyboard->down[SCAN_ESC];
     for (int scan = 1; scan < 128; scan++)
         if (keyboard->down[scan]) { input->held_scan = (int16_t)scan; break; }
 }

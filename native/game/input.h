@@ -2,19 +2,14 @@
  * The input model: what one game step consumes from the player.
  *
  * struct frame_input is the LOGICAL input sample, already decoded according
- * to the user's settings. The game never sees scan codes of movement keys, a
- * key-state table, joystick port timings or mouse coordinates.
+ * to the user's settings. The game never sees scan codes of movement keys or
+ * a key-state table.
  *
  * Correspondence with the original (src/HARDWARE.C, src/DAVE.C):
  *
- *   dir, fire, jump   = struct input returned by get_player_input(1): the
- *                       device chosen in g_input_device[1] (DS 0x12F2) read by
- *                       read_keyboard_input (g_keydown[] at DS 0x8A32 through
- *                       the bindings g_key_scans[10] at DS 0x1310: 8 direction
- *                       keys N..NW, then fire and jump/jetpack),
- *                       read_mouse_input (INT 33h) or read_joystick_input
- *                       (port 201h). The original reads the device afresh at
- *                       each poll; one frame_input is one such poll.
+ *   dir, fire, jump   = struct input returned by get_player_input(1). The
+ *                       original reads the device afresh at each poll; one
+ *                       frame_input is one such poll.
  *   key               = bioskey(1): the scan and ASCII of the key waiting in
  *                       the BIOS buffer (0 = none). The original's INT 9
  *                       handler empties the BIOS buffer on every make code
@@ -51,18 +46,12 @@ enum menu_scan {
     SCAN_ESC = 0x01, SCAN_F1 = 0x3B, SCAN_F2 = 0x3C, SCAN_F3 = 0x3D, SCAN_F9 = 0x43, SCAN_F10 = 0x44
 };
 
-/* Owned by the platform; the control panel edits this caller-owned object.
- * available[row][col] is hardware capability supplied by the platform. */
 struct settings {
-    int16_t video_mode, sound_enabled, control[2];
-    uint8_t keys[10];
-    uint8_t available[3][4];
-    int16_t mouse_deadzone;
-    int16_t joy_xmin[2], joy_xmax[2], joy_ymin[2], joy_ymax[2];
+    int16_t video_mode;      /* 1 CGA, 2 EGA, 3 VGA */
+    int16_t sound_enabled;
+    uint8_t keys[10];        /* scan codes: 8 directions clockwise from N, fire, jump */
 };
 void settings_default(struct settings *settings);
-
-struct joystick_sample { int16_t x, y, fire; };
 
 struct frame_input {
     int16_t  dir;          /* enum input_dir */
@@ -72,8 +61,6 @@ struct frame_input {
     int16_t key;           /* complete BIOS word, including ASCII; 0 = empty */
     uint8_t sound_busy;    /* logical speaker: WaitSound completion */
     int16_t held_scan;    /* config_keyboard only: first held scan, 0 = none (includes modifiers) */
-    struct joystick_sample joystick[2]; /* calibration reads the selected stick directly */
-    uint8_t escape_down;   /* calibration abort, independent of the BIOS buffer */
     struct settings *settings; /* owned by the caller, edited by the control panel */
 };
 

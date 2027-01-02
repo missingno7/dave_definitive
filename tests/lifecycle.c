@@ -83,17 +83,11 @@ static void test_panel(void)
     assert(set.keys[2] == 0x1D && out.settings_changed);
     key(0x011B); key(0x011B);
     assert(!g.seq.panel.pc);
-    /* Select joystick 1, accept corners, release each button. */
-    set.available[2][2] = 1;
-    key(SCAN_F2 << 8); key(0x5000); key(0x5000); key(0x4D00); key(0x1C0D);
-    assert(g.seq.calibration.pc);
-    in.joystick[0] = (struct joystick_sample){20,40,1}; frames(4);
-    in.joystick[0].fire = 0; frames(3);
-    in.joystick[0] = (struct joystick_sample){100,120,1}; frames(4);
-    in.joystick[0].fire = 0; frames(3);
-    assert(set.joy_xmin[0] == 40 && set.joy_xmax[0] == 80);
-    assert(set.joy_ymin[0] == 60 && set.joy_ymax[0] == 100);
-    key(0x011B); assert(set.control[0] == 2);
+    /* The control row has nothing but the keyboard to move to. */
+    key(SCAN_F2 << 8); key(0x4B00); key(0x5000); key(0x5000); key(0x4D00); key(0x1C0D);
+    assert(g.seq.config.pc);
+    key(0x011B); key(0x011B);
+    assert(!g.seq.panel.pc && set.video_mode == 3);
 }
 static void test_game_over_without_score(void)
 {

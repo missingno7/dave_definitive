@@ -92,19 +92,6 @@ const char *game_text(int id)
     case TEXT_PANEL_4: return "  Move the cursor with the arrow keys \n\r";
     case TEXT_PANEL_5: return "   Make decisions with the ENTER key  \n\r";
     case TEXT_PANEL_6: return "       ESC to return to your game     \n\r";
-    case TEXT_MOUSE_0: return "  Mouse Configuration   \n\r";
-    case TEXT_MOUSE_1: return "  -------------------   \n\r";
-    case TEXT_MOUSE_2: return "Choose the sensitivity  \n\r";
-    case TEXT_MOUSE_3: return "of the mouse, 1 being   \n\r";
-    case TEXT_MOUSE_4: return "slow, 9 being fast:";
-    case TEXT_JOYSTICK_0: return " Joystick Configuration\n\r";
-    case TEXT_JOYSTICK_1: return " ----------------------\n\r";
-    case TEXT_JOYSTICK_2: return "Hold the joystick in the\n\r";
-    case TEXT_JOYSTICK_3: return "upper left\n\r";
-    case TEXT_JOYSTICK_4: return "corner and hit fire:";
-    case TEXT_JOYSTICK_5: return "\n\n\rHold the joystick in the\n\r";
-    case TEXT_JOYSTICK_6: return "lower right\n\r";
-    case TEXT_JOYSTICK_7: return "corner and hit fire:";
     default: return "";
     }
 }

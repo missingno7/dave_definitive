@@ -25,7 +25,7 @@ struct Step {
     explicit Step(const Session& s)
         : clock(s.steps),
           signals{s.out.retraces, s.out.idle_retraces, s.out.key_taken, s.out.keyboard_flush, s.out.player_input_read,
-                  s.out.reset_mouse, s.out.quit_requested, s.out.scores_dirty, s.out.settings_changed},
+                  s.out.quit_requested, s.out.scores_dirty, s.out.settings_changed},
           sounds(s.out.sounds, s.out.sounds + s.out.n_sounds),
           origins(s.out.sources, s.out.sources + s.out.n_sounds) {
         std::ranges::copy(bytes(s.state), state.begin());

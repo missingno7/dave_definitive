@@ -135,22 +135,7 @@ enum text_id {
     TEXT_PANEL_3,
     TEXT_PANEL_4,
     TEXT_PANEL_5,
-    TEXT_PANEL_6,
-    TEXT_MOUSE_0,
-    TEXT_MOUSE_1,
-    TEXT_MOUSE_2,
-    TEXT_MOUSE_3,
-    TEXT_MOUSE_4,
-    TEXT_JOYSTICK_0,
-    TEXT_JOYSTICK_1,
-    TEXT_JOYSTICK_2,
-    TEXT_JOYSTICK_3,
-    TEXT_JOYSTICK_4,
-    TEXT_JOYSTICK_5,
-    TEXT_JOYSTICK_6,
-    TEXT_JOYSTICK_7,
-
-       /* "\n\n\r" */
+    TEXT_PANEL_6
 };
 
 const char *game_text(int text_id); /* immutable source string for DRAW_PRINT_STRING */
@@ -208,7 +193,7 @@ struct draw_cmd {
 struct frame_output {
     uint16_t retraces;    /* vertical retraces the original waited for (WaitVBL calls) */
     uint16_t idle_retraces; /* elapsed frames in BIOS/sound waits; not WaitVBL calls */
-    uint8_t key_taken, keyboard_flush, player_input_read, reset_mouse;
+    uint8_t key_taken, keyboard_flush, player_input_read;
     uint8_t quit_requested, scores_dirty, settings_changed;
     uint16_t tick_heads;  /* completed pipeline passes in this step */
     uint16_t n_draws;

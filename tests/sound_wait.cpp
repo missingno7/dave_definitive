@@ -20,7 +20,6 @@ int main(int argc, char** argv) {
         settings cfg{};
         settings_default(&cfg);
         cfg.video_mode = int16_t(mode);
-        cfg.control[1] = 0;
         auto silent_cfg = cfg;
         auto audio = std::make_unique<Session>(data, cfg, data / "DSCORES.DAV", true);
         auto silent = std::make_unique<Session>(data, silent_cfg, data / "DSCORES.DAV", false);

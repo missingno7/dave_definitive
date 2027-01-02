@@ -15,7 +15,6 @@ int main(int argc, char** argv) {
         settings cfg{};
         settings_default(&cfg);
         cfg.video_mode = mode;
-        cfg.control[1] = 0;
         auto reference_cfg = cfg;
         auto s = std::make_unique<Session>(argv[1], cfg, fs::path{}, false);
         auto reference = std::make_unique<Session>(argv[1], reference_cfg, fs::path{}, false);
@@ -54,7 +53,6 @@ int main(int argc, char** argv) {
         CHECK(scenes > 300 && subpixel > 10);
         settings_default(&cfg);
         cfg.video_mode = mode;
-        cfg.control[1] = 0;
         s = std::make_unique<Session>(argv[1], cfg, fs::path{}, false);
         scene = {};
         for (int i = 0; i < 40; i++) {
