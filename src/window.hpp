@@ -216,7 +216,8 @@ struct Window {
         def::sdl::with_scene_clip(display.renderer(), field, [&] {
             def::sdl::with_scene_clip(display.renderer(), {r.x + left, r.y + top, right - left, bottom - top}, [&] {
                 draw();
-                light.draw_haze(light_map, {camera, 0, 320, 150}, to);
+                light.draw_haze(light_map, {camera, 0, 320, 150}, to,
+                                {float(r.x + left), float(r.y + top), float(right - left), float(bottom - top)});
             });
         });
     }
