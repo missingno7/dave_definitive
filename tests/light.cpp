@@ -169,6 +169,22 @@ void check_adapters(client::Window& w, def::Box area) {
             if (mode == DATA_MODE_VGA) continue;
             CHECK(std::ranges::all_of(plain, known));
             CHECK(std::ranges::all_of(lit, known));
+            // The player must always find his hero: dotted light leaves out no dot of him.
+            const auto world = w.scene.sample(0, false);
+            const auto dave = std::ranges::find(world.objects, std::uint64_t(DAVE_VISUAL_SLOT), [](const auto& object) { return object.id.slot; });
+            CHECK(dave != world.objects.end());
+            const auto* art = w.scene_pack.replacement(dave->asset);
+            CHECK(art && !art->frames.empty());
+            const int left = 2 * int(2 * std::floor((dave->position.x - world.camera.x) / 2)), top = 2 * int(dave->position.y);
+            int dots = 0;
+            for (int y = 0; y < art->frames[0]->height(); ++y)
+                for (int x = 0; x < art->frames[0]->width(); ++x)
+                    if (art->frames[0]->pixel(x, y).a) {
+                        const auto at = std::size_t(top + y) * area.w + left + x;
+                        CHECK(lit[at] == plain[at] && lit[at].r == art->frames[0]->pixel(x, y).r);
+                        ++dots;
+                    }
+            CHECK(dots > 200);
         }
         if (mode == DATA_MODE_VGA) continue;
         std::size_t twins = 0;

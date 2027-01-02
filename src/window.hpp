@@ -174,13 +174,15 @@ struct Window {
         }
     }
 
-    // What gives light and does not get any. It is drawn again over the light.
-    void find_shining(const def::SceneSample& world) {
+    // What gives light and does not get any. It is drawn again over the light. Dotted light would eat small figures,
+    // so there everything that moves comes after it, too.
+    void find_shining(const def::SceneSample& world, bool dotted = false) {
         shining.clear();
         for (std::size_t i = 0; i < world.objects.size(); ++i) {
             const auto& object = world.objects[i];
-            if (object.id.slot >= GameScene::shots && lamp_of(object) &&
-                (object.id.slot < 100 || !covered(world, object))) shining.push_back(i);
+            const bool moves = object.id.slot < 100;
+            if ((dotted && moves) || (object.id.slot >= GameScene::shots && lamp_of(object) &&
+                                      (moves || dotted || !covered(world, object)))) shining.push_back(i);
         }
     }
 
@@ -586,10 +588,11 @@ struct Window {
             const auto first = inspection ? inspection->size() : 0;
             // An inspection lists the draws in the order of the scene, so it does without light.
             const auto* room = values.lighting && !inspection ? room_light() : nullptr;
+            const bool dotted = pack_art && few_colors();
             if (!room) shining.clear();
             else {
                 collect_lamps(world, now);
-                find_shining(world);
+                find_shining(world, dotted);
             }
             xor_art.prepare(*session, world, sprites, pack_art, values.interpolate);
             // Painted art that shines moves behind the light. Original art is drawn in both places.
@@ -610,9 +613,8 @@ struct Window {
             const int top = p.player_visible && p.player_y < 16 ? (p.mode == DATA_MODE_CGA ? 14 : 13) : 16;
             draw(world, top, 166, true);
             if (room) {
-                const bool dotted = pack_art && few_colors();
                 lay_light(r, world.camera.x, *room, dotted ? &palette : nullptr);
-                draw(bright, 16, 166, true);
+                draw(bright, top, 166, true);
                 for (const auto& object : bright.objects)
                     if (!dotted && object.id.slot >= 100 && !(pack_art && sprites.has_part_replacement(object)))
                         shine(r, object, world.camera.x, [] {});

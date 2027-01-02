@@ -39,7 +39,7 @@ Fire, plasma, pickups, the moon, explosions and Dave carry lamps. Solid cells di
 
 ### Artwork in EGA and CGA
 
-Packs usually paint the VGA names. In EGA and CGA `src/adapter_art.cpp` takes what no layer gives for that adapter from the VGA twin and reduces it to the 16 or 4 colors of the adapter in a 4 × 4 ordered pattern, with two dots for each original pixel. This happens once, when the adapter is first shown with pack artwork. Art made for `ega/` or `cga/` wins. Where the images of two adapters differ in size, the painting is laid over the part that the original really draws. These pictures always use the Nearest filter. With them light is made of the same dots in the same colors.
+Packs usually paint the VGA names. In EGA and CGA `src/adapter_art.cpp` takes what no layer gives for that adapter from the VGA twin and reduces it to the 16 or 4 colors of the adapter in a 4 × 4 ordered pattern, with two dots for each original pixel. This happens once, when the adapter is first shown with pack artwork. Art made for `ega/` or `cga/` wins. Where the images of two adapters differ in size, the painting is laid over the part that the original really draws. These pictures always use the Nearest filter. With them light is made of the same dots in the same colors. The dark leaves out dots, which would hide small figures, so everything that moves is drawn after it and stays whole.
 
 ### Effects of the original
 
