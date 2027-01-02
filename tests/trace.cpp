@@ -72,11 +72,10 @@ void check_scene(client::Window& window, std::uint64_t& replacements, bool pack_
         window.render_level({0, 0, 320, 200}, &parts);
         if (!pack_probe) for (const auto& part : parts) {
             const auto& obj = part.object;
-            const auto count = obj.animation && obj.animation->clip == GameScene::explosion_clip(s.screen.mode)
-                                   ? 12 : 4;
+            const auto* clip = obj.animation ? window.scene_pack.replacement(obj.animation->clip) : nullptr;
             if ((part.source != "image" && part.source != "tile variant" && part.source != "clip") ||
                 part.tex_width != 8 * obj.size.width || part.tex_height != 8 * obj.size.height ||
-                (obj.animation && (part.source != "clip" || part.frames != count))) {
+                (obj.animation && (part.source != "clip" || !clip || clip->frames.size() < 2 || part.frames != clip->frames.size()))) {
                 const auto stem = PageArt::owns(obj.asset) ? PageArt::stem(obj.asset)
                                                            : std::to_string(std::uint16_t(obj.asset));
                 std::cerr << "Missing HD asset " << stem << " at " << s.steps << ": " << part.source
@@ -84,6 +83,8 @@ void check_scene(client::Window& window, std::uint64_t& replacements, bool pack_
                 throw std::runtime_error("Incomplete campaign pack");
             }
         }
+        // The same picture with light. The comparison of the next ticks shows that the game did not notice.
+        window.render_level({0, 0, 320, 200});
         replacements += parts.size();
         window.values.hd = window.values.interpolate = false;
         window.elapsed = 0;
