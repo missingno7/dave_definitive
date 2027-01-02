@@ -71,6 +71,23 @@ static void test_sound_wait(void)
     in.sound_busy = 1; frames(10); assert(!out.n_draws);
     in.sound_busy = 0; step(); assert(has_draw(DRAW_HISCORE_ROW, 1));
 }
+/* F3 and Y on the score screen restart nothing. The screen runs out, and the title counts on without its picture. */
+static void test_restart_on_scores(void)
+{
+    reset(); g.mode = MODE_SCORES;
+    int flames = 0, logo = 0, demo = 0;
+    frames(30);
+    assert(g.seq.attract.pc && g.mode == MODE_SCORES);
+    key(SCAN_F3 << 8); key(0x1579);
+    assert(!g.seq.menu.pc && g.mode == MODE_TITLE);
+    for (int i = 0; i < 2400 && !demo; i++) {
+        step();
+        flames += has_draw(DRAW_PIC, 0x68);
+        logo |= has_draw(DRAW_PRINT_STRING, TEXT_TITLE_BY);
+        demo = g.mode == MODE_DEMO;
+    }
+    assert(flames == 200 && !logo && demo);
+}
 static void test_panel(void)
 {
     reset();
@@ -162,7 +179,7 @@ int main(void)
     /* Tiny valid demo bank: one stream, idle then end. Maps are empty test data. */
     r.demos[0] = 1; r.demos[4] = 8; r.demos[8] = 0;
     r.demos[9] = ' '; r.demos[10] = 127; r.demos[11] = '0';
-    test_help_pause_quit(); test_sound_wait(); test_panel();
+    test_help_pause_quit(); test_sound_wait(); test_restart_on_scores(); test_panel();
     test_game_over_without_score(); test_high_score(); test_ending(); test_headless();
     puts("game_step: lifecycle, settings, WaitSound, persistence, ending, 10000 interleaved steps passed");
     return 0;

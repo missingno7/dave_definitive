@@ -230,7 +230,7 @@ void player_process_input(struct game *g, const struct resources *r,
             } else {
                 dir = (int16_t)(b & 0xF);
                 fire = (int16_t)((b >> 7) & 1);
-                jump = (int16_t)((b >> 6) & 1);
+                jump = (int16_t)(b >> 6);   /* negative with the fire bit: no press and no release */
                 g->demo.pos++;
             }
         } else {

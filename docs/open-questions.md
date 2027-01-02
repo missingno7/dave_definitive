@@ -23,6 +23,7 @@ References such as U-M3 are entries of the reconstruction's `docs/UNDERSTANDING_
 - **Falling goes before climbing.** A ladder caught with the last step of a jump sets both. The warp captures contain it.
 - **Left is not right.** The foot probes differ, and a step to the left does not remember its direction.
 - **The demo past the last one.** The random choice can be one too high, when the DOS clock gives 3501 or 7002. Then the CGA tileset plays as a demo on level 3. `original_editions` checks that it ends inside the data.
+- **F3 on the score screen.** Y does not restart there. The screen runs out after its time and then the title comes without its picture, only the flames move. A demo follows as usual.
 - **A pickup in the last tick of a demo** stays taken for the rest of the program, because the map was restored just before.
 - **Scores from 65536 points** count only with their low 16 bits when a later score is compared. Level 6 alone holds more than 40,000 points, so a good game gets there.
 - **Initials.** A deleted letter stays in the file until another one replaces it.

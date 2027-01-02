@@ -267,6 +267,22 @@ static void test_demo_seed(void) {
     }
 }
 
+/* A demo byte is signed. With the fire bit its jump bit neither presses nor releases the button. */
+static void test_demo_buttons(void) {
+    static const struct { uint8_t byte; int fire, jump; } cases[] = {
+        {0x08, 0, 0}, {0x48, 0, 11}, {0x88, 11, 12}, {0xC8, 11, 12}};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        reset_game();
+        game.dave.state = 0;
+        game.mode = MODE_DEMO;
+        game.demo.pos = 10;
+        resources.demos[10] = cases[i].byte;
+        game.buttons.fire_repeat = game.buttons.jetpack_repeat = 12;
+        player_process_input(&game, &resources, &input, &output);
+        CHECK(game.buttons.fire_repeat == cases[i].fire && game.buttons.jetpack_repeat == cases[i].jump);
+    }
+}
+
 static void test_pickup_as_the_demo_ends(void) {
     reset_game();
     game.mode = MODE_DEMO;
@@ -450,6 +466,7 @@ int main(void) {
     test_score_checks_life_before_clamping();
     test_animation_capacity_and_reload();
     test_demo_seed();
+    test_demo_buttons();
     test_pickup_as_the_demo_ends();
     test_actor_slot_limits();
     test_long_scroll_script();
