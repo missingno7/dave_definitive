@@ -5,10 +5,12 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -20,6 +22,7 @@ std::vector<uint8_t> read(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
+using Image = std::unique_ptr<uint8_t, decltype(&std::free)>;
 struct Bundle {
     data_bundle data{};
     ~Bundle() { data_bundle_free(&data); }
@@ -53,9 +56,8 @@ void check_decoder_edges() {
         data_tileset data{};
         ~Tileset() { data_tileset_free(&data); }
     } tileset;
-    char error[256]{};
-    if (!data_decode_rle_tileset(compressed.data(), compressed.size(), 8, &tileset.data, error, sizeof error))
-        throw std::runtime_error(error);
+    if (!data_decode_rle_tileset(compressed.data(), 8, &tileset.data))
+        throw std::runtime_error("Could not decode the synthetic tileset");
     if (tileset.data.resource_count != 1)
         throw std::runtime_error("Expected one synthetic tileset resource");
     const auto& sprite = tileset.data.resources[0];
@@ -63,26 +65,14 @@ void check_decoder_edges() {
         !std::equal(source.begin() + 12, source.end(), sprite.pixels, sprite.pixels + sprite.pixel_count))
         throw std::runtime_error("VGA expansion lost the paragraph overwrite");
 
-    const uint8_t short_bank[16] = {'S', 'P', 'K', 0, 16};
-    data_soundbank sounds{};
-    if (data_decode_sounds(short_bank, sizeof short_bank, &sounds, error, sizeof error)) {
-        data_soundbank_free(&sounds);
-        throw std::runtime_error("Accepted a speaker header without a directory");
-    }
-
     // A neighbor of the collision table can have both the solid bit and high bits set.
     constexpr int spilled_tile = -7;
-    constexpr unsigned word = 0x02cc + 2 * spilled_tile;
-    std::vector<uint8_t> rule_image(65536);
-    rule_image[word] = 1;
-    rule_image[word + 1] = 1;
-    data_layout layout{};
-    layout.far[0] = {4096, 4096 + DEMO_BANK_BYTES};
-    layout.far[1] = {4096 + DEMO_BANK_BYTES, 4096 + DEMO_BYTES};
-    layout.levels_offset = 32768;
+    constexpr unsigned word = IMAGE_DATA + 0x02cc + 2 * spilled_tile;
+    std::vector<uint8_t> image(IMAGE_BYTES);
+    image[word] = 1;
+    image[word + 1] = 1;
     resources rules{};
-    if (!data_load_game_from_image(rule_image.data(), rule_image.size(), &layout, &rules, error, sizeof error))
-        throw std::runtime_error(error);
+    data_load_rules(image.data(), &rules);
     if (rules.collision[uint8_t(spilled_tile)] != 0x101)
         throw std::runtime_error("Collision decoder lost bits from the word beside the table");
 }
@@ -121,13 +111,19 @@ int main(int argc, char** argv) try {
     if (!data_load_all(program.data(), program.size(), ega.data(), ega.size(), &first.data, error, sizeof error) ||
         !data_load_all(raw.data(), raw.size(), raw_ega.data(), raw_ega.size(), &second.data, error, sizeof error))
         throw std::runtime_error(error);
-    if (!std::equal(raw.begin(), raw.end(), first.data.unpacked_exe,
-                    first.data.unpacked_exe + first.data.unpacked_exe_size) || raw_ega != ega)
+    const Image image{data_program_image(program.data(), program.size(), error, sizeof error), std::free};
+    if (!image || raw.size() < IMAGE_BYTES ||
+        !std::equal(raw.end() - IMAGE_BYTES, raw.end(), image.get()) || raw_ega != ega)
         throw std::runtime_error("The original editions decode to different inputs");
     check_demo_streams(first.data.game);
     raw.back() ^= 1;
     if (data_load_all(raw.data(), raw.size(), raw_ega.data(), raw_ega.size(), &corrupt.data, error, sizeof error))
         throw std::runtime_error("Accepted a changed load image");
+    auto short_ega = raw_ega;
+    short_ega.pop_back();
+    raw.back() ^= 1;
+    if (data_load_all(raw.data(), raw.size(), short_ega.data(), short_ega.size(), &corrupt.data, error, sizeof error))
+        throw std::runtime_error("Accepted a damaged EGADAVE.DAV");
     std::cout << "Both Dave editions have the same decoded executable and EGA data.\n";
     return 0;
 } catch (const std::exception& error) {

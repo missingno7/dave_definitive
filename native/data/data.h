@@ -93,6 +93,7 @@ struct data_constants {
     int8_t g_scan_ascii[128];
     uint8_t BarPattern[32];
     uint8_t g_vga_palette[768];
+    uint16_t vga_rows[256];   /* 200 line offsets, then the words that follow them */
 };
 
 struct data_presentation {
@@ -109,17 +110,15 @@ struct data_bundle {
     struct resources game;
     struct data_constants constants;
     struct data_presentation presentation;
-    uint8_t *unpacked_exe;
-    size_t unpacked_exe_size;
 };
 
 /* All decoders consume caller-owned byte buffers and perform no file I/O.
  * Outputs that own allocations are released with the matching free function. */
-int data_load_logic(const uint8_t *packed, size_t packed_size,
+int data_load_logic(const uint8_t *exe, size_t exe_size,
                     struct resources *game, struct data_soundbank *sounds,
                     char *error, size_t error_size);
 void data_soundbank_free(struct data_soundbank *sounds);
-int data_load_all(const uint8_t *packed, size_t packed_size,
+int data_load_all(const uint8_t *exe, size_t exe_size,
                   const uint8_t *egadave, size_t egadave_size,
                   struct data_bundle *bundle,
                   char *error, size_t error_size);

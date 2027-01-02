@@ -49,9 +49,6 @@ Session::Session(const fs::path& dir, settings& cfg, const fs::path& path, bool 
     data.presentation.sounds = {};
     data_presentation_free(&data.presentation);
     data.presentation.sounds = bank;
-    std::free(data.unpacked_exe);
-    data.unpacked_exe = nullptr;
-    data.unpacked_exe_size = 0;
     apply_picture();
     sound_set_enabled(speaker.get(), config.sound_enabled);
     sound_apply(speaker.get(), &out);

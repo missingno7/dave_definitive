@@ -40,9 +40,6 @@ struct present {
     int16_t win_x1 = 0, win_y1 = 0, win_x2 = 0, win_y2 = 0;
     int dave_sprite = 0, dave_mask = 0;
     present_saved saved{};
-    // VGA background saves can address a different visible row while
-    // Dave himself is vertically clipped.
-    std::array<uint16_t, 256> vga_save_rows{};
     PageArt page;
     bool player_visible = false;
     int player_x = 0, player_y = 0, player_image = 0, player_mask = 0;

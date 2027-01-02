@@ -219,14 +219,6 @@ int present_init(present* p, const data_bundle& bundle, unsigned mode, const Ind
         *p = {};
         return 0;
     }
-    // VGA save-under indexes the words following VgaRowOfs when Dave's byte Y wraps.
-    const def::ByteView exe{bundle.unpacked_exe, bundle.unpacked_exe_size};
-    const auto rows = 16u * def::le16(exe, 8) + 0x7e5a + 2 * PRESENT_HEIGHT * sizeof(uint16_t);
-    for (unsigned y = 0; y < p->vga_save_rows.size(); ++y) {
-        p->vga_save_rows[y] = def::le16(exe, rows + 2 * y);
-        if (y < PRESENT_HEIGHT && p->vga_save_rows[y] != y * PRESENT_WIDTH)
-            throw std::runtime_error("Unrecognized VGA background row table");
-    }
     return set_dave(p, -1, 0);
 }
 
@@ -307,9 +299,11 @@ int present_masked(present* p, int x, int y, int sprite, int mask) {
 
 static int saved_pixel(const present& p, int x, int y) {
     const auto& s = p.saved;
-    if (p.mode == DATA_MODE_VGA && s.y >= 166)
-        return uint16_t(p.vga_save_rows[s.y] + s.x + y * PRESENT_WIDTH + x);
-    return (s.y + y) * PRESENT_WIDTH + s.x + x;
+    const int column = s.x + y * PRESENT_WIDTH + x;
+    // Above the screen Dave's byte-sized Y is past the last VGA line. The
+    // original then finds the background through the words after its line table.
+    return p.mode == DATA_MODE_VGA ? uint16_t(p.constants->vga_rows[s.y] + column)
+                                   : s.y * PRESENT_WIDTH + column;
 }
 
 static int save_under(struct present* p, int x, int y) {
