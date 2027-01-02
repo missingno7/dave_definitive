@@ -1,4 +1,5 @@
 #include "simulation.hpp"
+#include <definitive/player_files.hpp>
 
 #include <algorithm>
 #include <array>
@@ -98,9 +99,10 @@ int main(int argc, char** argv) {
         return 2;
     try {
         const auto exe = read_file(argv[1]);
-        std::ofstream log(argv[2]);
-        if (!log)
-            throw std::runtime_error("Cannot create logic trace");
+        const std::filesystem::path destination = argv[2];
+        def::cleanup_player_writes(destination.has_parent_path() ? destination.parent_path() : ".");
+        def::StagedFile stage(destination);
+        auto& log = stage.stream();
         char error[512]{};
         Assets assets;
         if (!data_load_logic(exe.data(), exe.size(), &assets.game, &assets.sounds, error, sizeof error))
@@ -137,7 +139,12 @@ int main(int argc, char** argv) {
             ++retrace;
             log << "R " << simulation.state.seq.tick_heads + 1 << '\n';
         }
-        return log ? 0 : 1;
+        switch (stage.publish(def::FilePublish::create_new).status) {
+        case def::TextWriteStatus::Written: return 0;
+        case def::TextWriteStatus::Exists: throw std::runtime_error("The logic trace exists already");
+        case def::TextWriteStatus::SyncFailed: throw std::runtime_error("The logic trace is written but not flushed");
+        default: throw std::runtime_error("Cannot create logic trace");
+        }
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;
