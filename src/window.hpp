@@ -141,11 +141,6 @@ struct Window {
         return level ? level : def::pack_room_light(pack_layers, layer_binding(mode, 0));
     }
 
-    const def::PackLight* lamp_of(const def::PresentedObject& object) const {
-        const auto* own = scene_pack.light(object.asset);
-        return own || !object.animation ? own : scene_pack.light(object.animation->clip);
-    }
-
     // Dave and the monsters pass in front of tiles. A tile behind one of them waits for it in the light of the room.
     static bool covered(const def::SceneSample& world, const def::PresentedObject& tile) {
         return std::ranges::any_of(world.objects, [&](const auto& actor) {
@@ -169,7 +164,7 @@ struct Window {
             // What is shown once, such as an explosion, goes dark as it ends.
             const auto& clip = object.animation;
             const double left = clip && clip->playback == def::Playback::Hold ? 1. - clip->cycles : 1.;
-            if (const auto* lamp = lamp_of(object))
+            if (const auto* lamp = scene_pack.light(object))
                 lamps.push_back(def::pack_lamp(*lamp, object.position.x, object.position.y - 16, seconds, object.id.slot, left));
         }
     }
@@ -181,7 +176,7 @@ struct Window {
         for (std::size_t i = 0; i < world.objects.size(); ++i) {
             const auto& object = world.objects[i];
             const bool moves = object.id.slot < 100;
-            if ((dotted && moves) || (object.id.slot >= GameScene::shots && lamp_of(object) &&
+            if ((dotted && moves) || (object.id.slot >= GameScene::shots && scene_pack.light(object) &&
                                       (moves || dotted || !covered(world, object)))) shining.push_back(i);
         }
     }
@@ -220,13 +215,10 @@ struct Window {
         const int left = int(std::round(x * sx)), top = int(std::round(object.position.y * sy));
         const int right = int(std::round((x + object.size.width) * sx));
         const int bottom = int(std::round((object.position.y + object.size.height) * sy));
-        const auto field = field_of(r);
-        const SDL_FRect to{float(field.x), float(field.y), float(field.w), float(field.h)};
-        def::sdl::with_scene_clip(display.renderer(), field, [&] {
+        def::sdl::with_scene_clip(display.renderer(), field_of(r), [&] {
             def::sdl::with_scene_clip(display.renderer(), {r.x + left, r.y + top, right - left, bottom - top}, [&] {
                 draw();
-                light.draw_haze(light_map, {camera, 0, 320, 150}, to,
-                                {float(r.x + left), float(r.y + top), float(right - left), float(bottom - top)});
+                light.draw_haze({float(r.x + left), float(r.y + top), float(right - left), float(bottom - top)});
             });
         });
     }
