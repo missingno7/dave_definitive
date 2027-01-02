@@ -40,21 +40,16 @@ void data_load_constants(const uint8_t *image, struct data_constants *c)
 static void load_level_rules(const uint8_t *data, int level, struct level_rules *rules)
 {
     const int word = 2 * level;
-    /* Firing looks up sizes at level - 2. Import the original adjacent
-     * words too, for the first two levels and the invalid warp. */
+    /* The sizes start at level 3. The levels before it take the words in front. */
     rules->monster_width = data_i16(data + (0x014A + word - 4));
     rules->monster_height = data_i16(data + (0x015A + word - 4));
-    if (level >= 0) {
-        rules->warp.target = (int16_t)(data_i16(data + (0x016A + word)) - 1);
-        rules->warp.tube_tile = data_i16(data + (0x017E + word));
-        rules->warp.scroll = data_i16(data + (0x0192 + word));
-        rules->warp.x = data_i16(data + (0x01A6 + word));
-    } else {
-        rules->warp.target = -1;
-    }
+    rules->warp.target = (int16_t)(data_i16(data + (0x016A + word)) - 1);
+    rules->warp.tube_tile = data_i16(data + (0x017E + word));
+    rules->warp.scroll = data_i16(data + (0x0192 + word));
+    rules->warp.x = data_i16(data + (0x01A6 + word));
 
     /* The original stores ten arrays per level. Only the first five
-     * carry spawn data. The preceding block is read by the invalid warp. */
+     * carry spawn data. */
     enum { MONSTER_FIELD_BYTES = 2 * MONSTER_COUNT, MONSTER_BLOCK_BYTES = 10 * MONSTER_FIELD_BYTES };
     const uint8_t *block = data + (0x0496 + level * MONSTER_BLOCK_BYTES);
     for (int i = 0; i < MONSTER_COUNT; ++i) {
@@ -71,21 +66,16 @@ void data_load_rules(const uint8_t *image, struct resources *resources)
 {
     const uint8_t *data = image + IMAGE_DATA;
     memset(resources, 0, sizeof *resources);
-    memcpy(resources->levels, image + IMAGE_LEVELS, sizeof resources->levels);
+    memcpy(resources->levels, image + IMAGE_LEVELS - LEVEL_RECORD_BYTES, sizeof resources->levels);
     memcpy(resources->demos, image + IMAGE_DEMOS, sizeof resources->demos);
-    for (int level = 0; level < LEVEL_COUNT; ++level)
-        load_level_rules(data, level, &resources->level_rules[level]);
-    load_level_rules(data, -1, &resources->invalid_warp);
-    resources->invalid_warp_start = (struct player_start) {
-        data[0x0117], data_i16(data + 0x0120), data_i16(data + 0x0134)
-    };
+    for (int level = -1; level < LEVEL_COUNT; ++level)
+        load_level_rules(data, level, &resources->level_rules[level + 1]);
     for (int i = 0; i < ANIMATED_TILE_KINDS; ++i) {
         resources->tile_cycles[i].first = data_i16(data + 0x034E + 2 * i);
         resources->tile_cycles[i].frames = data_i16(data + 0x0356 + 2 * i);
     }
-    /* A flat probe can return a signed byte from a path or record trailer.
-     * The original reads the words beside the two property tables in that
-     * case. Decode the properties once, including those neighboring words. */
+    /* A probe beside the map can return any byte. The original then reads
+     * the words around the two property tables. */
     for (int tile = -128; tile <= 127; ++tile) {
         resources->collision[(uint8_t)tile] = data_u16(data + (0x02CC + 2 * tile));
         resources->climbable[(uint8_t)tile] = data_u16(data + (0x0262 + 2 * tile)) == 1;

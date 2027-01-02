@@ -42,7 +42,7 @@ void game_init(struct game *g, const struct resources *r, const uint8_t *image,
     memset(g, 0, sizeof *g);
     g->rng_seed = 1;                 /* Borland runtime's initial seed */
     g->buttons.fire_repeat = g->buttons.jetpack_repeat = 30;
-    level_maps_init(g, r);
+    memcpy(g->levels, r->levels, sizeof g->levels);
     init_game_state(g, out);
     for (int i = 0; i < SCORE_ENTRIES; i++) {
         struct score_record *record = &g->score_file[i];

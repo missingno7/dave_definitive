@@ -55,7 +55,7 @@ int player_move_interval(const struct player *d);
 /* Whether touch stick Up should use Dave's ladder movement. */
 int player_accepts_climb_input(const struct game *g, const struct resources *r);
 
-void player_reset_position(struct game *g, const struct resources *r, struct frame_output *out);
+void player_reset_position(struct game *g, struct frame_output *out);
 
 /* update_jetpack() */
 void player_update_jetpack(struct game *g, struct frame_output *out);

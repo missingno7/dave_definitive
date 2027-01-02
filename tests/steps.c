@@ -39,6 +39,14 @@ static void step(void) {
     CHECK(output.retraces + output.idle_retraces == 1 || game.seq.quit);
 }
 
+static int8_t *record(int level) {
+    return game.levels + (level + 1) * LEVEL_RECORD_BYTES;
+}
+
+static int8_t *cell(int level, int row, int column) {
+    return record(level) + LEVEL_PATH_BYTES + row * LEVEL_COLS + column;
+}
+
 static int find_draw_from(unsigned start, int op) {
     for (unsigned i = start; i < output.n_draws; ++i)
         if (output.draws[i].op == op)
@@ -64,11 +72,11 @@ static void test_ladder_input(void) {
     input.dir = DIR_N;
     CHECK(!player_accepts_climb_input(&game, &resources));
     resources.climbable[7] = 1;
-    game.level_maps[0][7][8] = 7; /* ladder just above Dave */
+    *cell(0, 7, 8) = 7; /* ladder just above Dave */
     CHECK(player_accepts_climb_input(&game, &resources));
     step();
     CHECK(game.dave.state == (DAVE_ALIVE | DAVE_CLIMB));
-    game.level_maps[0][7][8] = 0;
+    *cell(0, 7, 8) = 0;
     CHECK(player_accepts_climb_input(&game, &resources)); /* Up leaves the top */
     game.dave.state |= DAVE_FALL;
     CHECK(!player_accepts_climb_input(&game, &resources)); /* Falling wins */
@@ -83,28 +91,122 @@ static void test_flat_tile_probes(void) {
     resources.collision[(uint8_t)-7] = spilled_attr;
     resources.climbable[(uint8_t)-7] = 1;
 
-    game.level_maps[0][0][0] = 3;
+    *cell(0, 0, 0) = 3;
     CHECK(tile_attr_at_offset(&game, &resources, -15, 16, 0, 0) == ATTR_SOLID);
-    game.level_maps[0][1][0] = 4;
+    *cell(0, 1, 0) = 4;
     CHECK(tile_attr_at_offset(&game, &resources, 1600, 16, 0, 0) == ATTR_DEADLY);
-    resources.levels[0].path[LEVEL_PATH_BYTES - 1] = -7;
+    record(0)[LEVEL_PATH_BYTES - 1] = -7;
     CHECK(tile_attr_at_offset(&game, &resources, -16, 16, 0, 0) == spilled_attr);
 
+    /* Only shots look under the floor. Row 10 takes the word behind the row table. */
     game.dave.x = 0;
     game.dave.y = 176;
-    game.level_maps[0][6][40] = -7;
-    CHECK(player_ladder_at(&game, &resources, 0, 0));
-    CHECK(tile_attr_at(&game, &resources, 0, 0) == ATTR_FREE);
+    *cell(0, 6, 40) = -7;
     CHECK(tile_attr_at_offset(&game, &resources, 0, 176, 0, 0) == spilled_attr);
-    game.dave.y = 192;
-    game.level_maps[1][0][0] = -7;
-    CHECK(player_ladder_at(&game, &resources, 0, 0));
-    CHECK(!player_ladder_at(&game, &resources, 0, 16));
+    CHECK(tile_attr_at(&game, &resources, 0, 0) == ATTR_FREE);
+    CHECK(!player_ladder_at(&game, &resources, 0, 0));
+    CHECK(tile_attr_at_offset(&game, &resources, 0, 192, 0, 0) == ATTR_FREE);
+}
+
+static void test_pickups_beside_the_map(void) {
+    enum { TROPHY = 10, DOOR = 2 };
+    /* Left of the first row Dave finds the last byte of the monster path. */
+    reset_game();
+    int8_t *hidden = record(0) + LEVEL_PATH_BYTES - 1;
+    *hidden = TROPHY;
+    game.dave.x = -16;
+    game.dave.y = 17;
+    pick_up_items(&game, &resources, &output);
+    CHECK(game.inv.got_trophy && game.score == 1000 && *hidden == 0);
+    pick_up_items(&game, &resources, &output);
+    CHECK(game.score == 1000);
+    restore_level_map(&game);
+    CHECK(*hidden == 0);
+
+    /* Two rows under the hole in level 8 lies the next record. */
+    reset_game();
+    game.level.index = 7;
+    game.level.scroll_x = 30;
+    game.dave.x = 3 * 16;
+    game.dave.y = 160;
+    record(8)[9] = DOOR;
+    pick_up_items(&game, &resources, &output);
+    CHECK(!game.level.done);
+    game.inv.got_trophy = 1;
+    pick_up_items(&game, &resources, &output);
+    CHECK(game.level.done);
+}
+
+static void test_foot_on_wall_and_fire(void) {
+    reset_game();
+    enum { WALL = 5, FIRE = 25 };
+    resources.collision[WALL] = ATTR_SOLID;
+    resources.collision[FIRE] = ATTR_DEADLY;
+    *cell(0, 9, 8) = WALL;
+    *cell(0, 9, 9) = FIRE;
+    game.dave.x = 137;
+    game.dave.y = 144;
+    game.dave.state = DAVE_ALIVE | DAVE_FALL;
+    for (int i = 0; i < 20; ++i)
+        step();
+    CHECK(game.dave.x == 137 && game.dave.y == 144 && game.dave.state == (DAVE_ALIVE | DAVE_FALL));
+    input.dir = DIR_E;
+    for (int i = 0; i < 20 && !(game.dave.state & DAVE_KILLED); ++i)
+        step();
+    CHECK(game.dave.state & DAVE_KILLED);
+}
+
+/* A view and a score row keep what was drawn. Later changes in the same step do not reach them. */
+static void test_drawn_copies(void) {
+    reset_game();
+    output.n_draws = output.n_views = output.n_score_rows = 0;
+    game.level.index = 3;
+    game.level.scroll_x = 80;
+    *cell(3, 6, 82) = 1;
+    out_level_view(&output, &game);
+    *cell(3, 6, 82) = 0;
+    out_level_view(&output, &game);
+    game.score_file[1].digits[2] = 7;
+    out_hiscore_row(&output, &game, 1);
+    game.score_file[1].digits[2] = 0;
+    out_hiscore_row(&output, &game, 1);
+    CHECK(output.n_draws == 4 && output.n_views == 2 && output.n_score_rows == 2);
+    CHECK(output.draws[0].c == 0 && output.views[0][6][2] == 1);
+    CHECK(output.draws[1].c == 1 && output.views[1][6][2] == 0);
+    CHECK(output.draws[2].c == 0 && output.score_rows[0].digits[2] == 7);
+    CHECK(output.draws[3].c == 1 && output.score_rows[1].digits[2] == 0);
+}
+
+static void test_warp_to_nowhere(void) {
+    reset_game();
+    game.level.index = 5;
+    game.dave.x = 1;
+    game.dave.y = 0;
+    resources.level_rules[6].warp.target = -1;
+    record(7)[LEVEL_PATH_BYTES + 289] = 33; /* level 8, row 2, column 89 */
+    int shown = -1;
+    for (int i = 0; i < 400 && !game.seq.wait_input.pc; ++i) {
+        step();
+        const int view = find_draw_from(0, DRAW_LEVEL_VIEW);
+        if (view >= 0)
+            shown = output.views[output.draws[view].c][0][0];
+    }
+    CHECK(shown == 33 && game.level.index == -1);
+    input.dir = DIR_E;
+    for (int i = 0; i < 30 && game.seq.wait_input.pc; ++i)
+        step();
+    CHECK(!(game.dave.state & DAVE_ALIVE));
+    for (int i = 0; i < 65500; ++i)
+        step();
+    CHECK(game.lives == 3);
+    for (int i = 0; i < 100; ++i)
+        step();
+    CHECK(game.lives == 2 && game.level.index == -1 && (game.dave.state & DAVE_ALIVE));
 }
 
 static void test_flight_checks_spilled_solid_bit(void) {
     reset_game();
-    resources.levels[0].path[LEVEL_PATH_BYTES - 1] = -7;
+    record(0)[LEVEL_PATH_BYTES - 1] = -7;
     resources.collision[(uint8_t)-7] = 0x101;
     game.dave.x = -31;
     game.dave.y = 16;
@@ -128,7 +230,7 @@ static void test_score_checks_life_before_clamping(void) {
 static void test_animation_capacity_and_reload(void) {
     reset_game();
     resources.tile_cycles[0] = (struct tile_cycle){7, 4};
-    memset(game.level_maps[0], 7, sizeof game.level_maps[0]);
+    memset(cell(0, 0, 0), 7, LEVEL_ROWS * LEVEL_COLS);
     load_level(&game, &resources, &output);
     CHECK(game.anim.size == ANIM_MAX_TILES);
     CHECK(game.anim.tiles[0].row == 0 && game.anim.tiles[0].col == 0);
@@ -136,7 +238,7 @@ static void test_animation_capacity_and_reload(void) {
     CHECK(game.anim.tiles[ANIM_MAX_TILES - 1].col == (ANIM_MAX_TILES - 1) % LEVEL_COLS);
     CHECK(game.rng_seed == 0x0CDDE5D8u); /* 200 tile draws and four monster draws */
 
-    memset(game.level_maps[0], 0, sizeof game.level_maps[0]);
+    memset(cell(0, 0, 0), 0, LEVEL_ROWS * LEVEL_COLS);
     load_level(&game, &resources, &output);
     CHECK(game.anim.size == 0);
     CHECK(game.rng_seed == 0x92EECFE0u); /* four monster draws from seed 100 */
@@ -174,7 +276,7 @@ static void test_pickup_as_the_demo_ends(void) {
     step();
     step();
     CHECK(game.mode == MODE_SCORES && game.score == 100);
-    CHECK(game.level_maps[0][8][8] == 0 && game.level.backup[8][8] == 47);
+    CHECK(*cell(0, 8, 8) == 0 && game.level.backup[8][8] == 47);
     load_level(&game, &resources, &output);
     CHECK(game.level.backup[8][8] == 0);
 }
@@ -331,6 +433,10 @@ int main(void) {
     test_normal_tick_order();
     test_ladder_input();
     test_flat_tile_probes();
+    test_pickups_beside_the_map();
+    test_foot_on_wall_and_fire();
+    test_drawn_copies();
+    test_warp_to_nowhere();
     test_flight_checks_spilled_solid_bit();
     test_score_checks_life_before_clamping();
     test_animation_capacity_and_reload();

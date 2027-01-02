@@ -137,8 +137,7 @@ static void touch_during_scroll(Options opt) {
     game.dave.state = DAVE_ALIVE | DAVE_WALK;
     game.dave.move_throttle = 1;
     game.inv.has_gun = 1;
-    for (auto& row : game.level_maps[0])
-        std::ranges::fill(row, 0);
+    std::ranges::fill(game.levels, 0);
 
     w.controls.key(SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, true);
     w.advance(false);

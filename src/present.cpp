@@ -142,6 +142,10 @@ int present_sprite_id(const struct present* p, int set, int frame) {
     }
 }
 
+int present_tile_image(const present* p, int number) {
+    return number < present_tile_count ? number : int(p->images[p->mode].size()) - 256 + number;
+}
+
 static int set_dave(struct present* p, int set, int frame) {
     const struct data_constants* c = p->constants;
     unsigned m = p->mode;
@@ -248,7 +252,7 @@ static void spill(present* p, int x, int y, const def::IndexedBitmap& image, int
 }
 
 static int tile(present* p, int col, int row, int id) {
-    id = uint8_t(id);
+    id = present_tile_image(p, uint8_t(id));
     const Meta* im = image(p, id);
     const auto* art = p->catalog->find(image_key(p->mode, id));
     if (!im || !art || im->kind != DATA_IMAGE_TILE)

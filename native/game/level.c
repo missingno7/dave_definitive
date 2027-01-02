@@ -10,12 +10,12 @@
  *    (start frame), so in-level randomness is the same on every load;
  *  - it drops gun, jetpack and trophy (their status icons are XOR-erased
  *    first) but keeps the jetpack fuel and fuel tick;
- *  - level -1 (the warp bug, U-M1 item 1 / U-M3): the start state, position
- *    and monster block are the bytes in front of the original tables, decoded
- *    from the supported executable; its map and path (DGROUP bytes including the
- *    sound driver's asynchronous variables) are outside the equivalence
- *    contract (state-model D4) and replaced by the documented stand-in: an
- *    all-zero map.
+ *  - level -1 (the failed warp, U-M1 item 1 / U-M3): its map, path, start and
+ *    monsters are the bytes in front of the original tables. Dave arrives
+ *    neither alive nor dead. The game runs on without him until the 16-bit
+ *    death timer wraps after a quarter of an hour and takes a life. Of its
+ *    map 31 bytes are variables of the running program. They keep their
+ *    initial value here.
  *  - wait_for_input animates the level tiles 20 times per blink, so the
  *    animation state after it depends on when the input came (state-model D2).
  */
@@ -29,20 +29,11 @@
 
 #define LEVEL_SEED 100
 
-void level_maps_init(struct game *g, const struct resources *r)
-{
-    /* program start (the original's g_levels as DAVE.EXE loads it) */
-    for (int lv = 0; lv < LEVEL_COUNT; lv++)
-        memcpy(g->level_maps[lv], r->levels[lv].map, LEVEL_ROWS * LEVEL_COLS);
-    memset(g->stray_map, 0, sizeof g->stray_map);
-    memset(g->level.backup, 0, sizeof g->level.backup);
-}
-
 void restore_level_map(struct game *g)
 {
     /* movmem(g_tiles, g_level, 1000): the backup (all zero before the first
      * load_level) goes back into the live record */
-    memcpy(level_live_map(g), g->level.backup, LEVEL_ROWS * LEVEL_COLS);
+    memcpy(level_live_map(g), g->level.backup, sizeof g->level.backup);
 }
 
 void init_game_state(struct game *g, struct frame_output *out)
@@ -66,7 +57,7 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
     const struct level_rules *rules = rules_for_level(r, g->level.index);
     g->level.done = 0;
     rng_srand(g, LEVEL_SEED);
-    player_reset_position(g, r, out);
+    player_reset_position(g, out);
     g->shot_anim_count = SHOT_ANIM_TICKS;
     for (int i = 0; i < EXPLOSION_COUNT; i++)
         g->explosions[i].active = 0;
@@ -114,7 +105,7 @@ void load_level(struct game *g, const struct resources *r, struct frame_output *
     }
 
     /* movmem(g_level, g_tiles, 1000): back up the live record */
-    memcpy(g->level.backup, live, LEVEL_ROWS * LEVEL_COLS);
+    memcpy(g->level.backup, live, sizeof g->level.backup);
     g->level.scroll_x = 0;
     if (g->inv.has_gun == 1)
         out_draw(out, DRAW_XOR_SPRITE, 0xF0, 0xAA, SPRITE_STATUS, 1);

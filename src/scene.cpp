@@ -48,7 +48,8 @@ void GameScene::publish(const Session& s) {
             level_ = c.a;
             for (int y = 0; y < LEVEL_ROWS; ++y)
                 for (int x = 0; x < VIEW_COLUMNS; ++x)
-                    tiles_[y][column_ + x] = uint8_t(s.out.views[c.c][y][x]);
+                    tiles_[y][column_ + x] =
+                        uint16_t(present_tile_image(&p, uint8_t(s.out.views[c.c][y][x])));
             change = true;
         } else if (c.op == DRAW_TILE && !p.page.window && column_ >= 0 && unsigned(c.a) < VIEW_COLUMNS &&
                    unsigned(c.b) < LEVEL_ROWS) {

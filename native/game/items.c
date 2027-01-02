@@ -17,9 +17,10 @@
  *    level_complete runs (it runs later in the same tick);
  *  - picking up a jetpack while holding one erases the old fuel meter
  *    (XOR) and draws the full one; the status icon is not redrawn;
- *  - the tile column is not range-checked (U-M1 item 2): a tile right of
- *    column 99 is the next row's column 0. A pickup beyond the live map
- *    can be read but its clear does not edit the path or trailer.
+ *  - the tile column is not range-checked (U-M1 item 2). Dave can fly
+ *    round the left edge of the map and collect the end of the row above
+ *    from there. Left of the first row lies the monster path, and its last
+ *    byte is a trophy. Under the hole in level 8 lies a byte that is a door.
  */
 #include "world.h"
 
@@ -36,13 +37,7 @@ static const struct pickup {
     {47, 100}, {48, 50}, {49, 150}, {50, 300}, {51, 200}, {52, 500}
 };
 
-static void clear_tile(struct game *g, int32_t offset)
-{
-    if (offset >= 0 && offset < LEVEL_ROWS * LEVEL_COLS)
-        level_live_map(g)[offset / LEVEL_COLS][offset % LEVEL_COLS] = 0;
-}
-
-static void collect(struct game *g, const struct pickup *pickup, int32_t offset,
+static void collect(struct game *g, const struct pickup *pickup, int offset,
                     int16_t view_col, int16_t row, struct frame_output *out)
 {
     const int16_t tile = pickup->tile;
@@ -53,7 +48,7 @@ static void collect(struct game *g, const struct pickup *pickup, int32_t offset,
         update_score(g, pickup->points, out);
         out_sound(out, SOUND_STOP);
         out_sound_at(out, PICKUP_SOUND, origin);
-        clear_tile(g, offset);
+        g->levels[level_start(g) + LEVEL_PATH_BYTES + offset] = 0;
         out_draw(out, DRAW_ERASE_DAVE, 0, 0, 0, 0);
         out_draw(out, DRAW_TILE, view_col, row, 0, 0);
         out_draw(out, DRAW_DAVE, g->dave.x, g->dave.y, 0, 0);
@@ -101,12 +96,12 @@ void pick_up_items(struct game *g, const struct resources *r, struct frame_outpu
         return;
     int16_t col = (int16_t)(g->dave.x / 16 + g->level.scroll_x);
     int16_t row = (int16_t)((g->dave.y - 16) / 16);    /* 0..9 here */
-    int32_t pos = row * LEVEL_COLS + col;
-    static const struct { int32_t offset; int16_t dx, dy; } corner[4] = {
+    const int pos = row * LEVEL_COLS + col;
+    static const struct { int16_t offset; int16_t dx, dy; } corner[4] = {
         {0, 0, 0}, {1, 1, 0}, {LEVEL_COLS, 0, 1}, {LEVEL_COLS + 1, 1, 1}};
     int16_t tile[4];
     for (int c = 0; c < 4; c++)
-        tile[c] = map_byte(g, r, pos + corner[c].offset);
+        tile[c] = level_byte(g, LEVEL_PATH_BYTES + pos + corner[c].offset);
     for (unsigned k = 0; k < sizeof pickups / sizeof pickups[0]; k++)
         for (int c = 0; c < 4; c++)
             if (pickups[k].tile == tile[c])

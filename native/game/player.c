@@ -885,22 +885,22 @@ void player_update_jetpack(struct game *g, struct frame_output *out)
     }
 }
 
-void player_reset_position(struct game *g, const struct resources *r, struct frame_output *out)
+void player_reset_position(struct game *g, struct frame_output *out)
 {
-    /* Starting pose and position for each level, also used after a death. */
-    static const struct player_start starts[LEVEL_COUNT] = {
+    /* Where each level starts, also after a death. On level -1, the first
+     * row here, Dave is not alive and the warp places him. */
+    static const struct { uint16_t state; int16_t x, y; } starts[LEVEL_COUNT + 1] = {
+        {0, 0, 0},
         {DAVE_ALIVE | DAVE_WALK, 32, 144}, {DAVE_ALIVE | DAVE_WALK, 16, 144},
         {DAVE_ALIVE | DAVE_WALK, 32, 96},  {DAVE_ALIVE | DAVE_FALL, 16, 96},
         {DAVE_ALIVE | DAVE_WALK, 32, 144}, {DAVE_ALIVE | DAVE_WALK, 32, 144},
         {DAVE_ALIVE | DAVE_FALL, 16, 48},  {DAVE_ALIVE | DAVE_WALK, 32, 144},
         {DAVE_ALIVE | DAVE_FALL, 96, 32},  {DAVE_ALIVE | DAVE_WALK, 32, 144}
     };
-    const int level = g->level.index;
-    const struct player_start *start = valid_level(level) ? &starts[level] : &r->invalid_warp_start;
     struct player *d = &g->dave;
-    d->state = start->state;
-    d->x = start->x;
-    d->y = start->y;
+    d->state = starts[g->level.index + 1].state;
+    d->x = starts[g->level.index + 1].x;
+    d->y = starts[g->level.index + 1].y;
     d->move_throttle = 3;
     d->anim_delay = 2;
     dave_set_pose(g, POSE_FRONT, 0, out);
@@ -949,7 +949,7 @@ void player_handle_death(struct game *g, const struct resources *r,
         if (g->monsters[i].active == 1)
             g->monsters[i].x = (int16_t)(g->monsters[i].x + g->level.scroll_x * 16);
     g->level.scroll_x = 0;
-    player_reset_position(g, r, out);
+    player_reset_position(g, out);
     if (g->level.in_warp_zone == 1) {
         const struct warp_entrance *warp = &rules_for_level(r, g->level.warp_return)->warp;
         g->level.scroll_x = warp->scroll;

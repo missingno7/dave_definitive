@@ -280,15 +280,17 @@ static inline DefSoundOrigin dave_origin(const struct game *g, unsigned slot, ui
 
 static inline void out_level_view(struct frame_output *o, const struct game *g)
 {
+    /* Level -1 is drawn from the word in front of the original's table of
+     * record offsets: level 8 from row 2, column 89. */
+    const int map = (g->level.index >= 0 ? level_start(g) : LEVEL_RECORD_BYTES + 0x2421) + LEVEL_PATH_BYTES;
     if (o && o->n_draws < OUTPUT_MAX_DRAWS && o->n_views < OUTPUT_MAX_VIEWS) {
         unsigned slot = o->n_views++;
-        const int8_t (*map)[LEVEL_COLS] = level_live_map_c(g);
         out_draw(o, DRAW_LEVEL_VIEW, g->level.index, g->level.scroll_x, (int)slot, 0);
         if (g->level.scroll_x < 0 || g->level.scroll_x > LEVEL_COLS - VIEW_COLUMNS)
             return; /* presentation rejects the invalid scroll without reading a map */
         for (int row = 0; row < LEVEL_ROWS; row++)
             for (int col = 0; col < VIEW_COLUMNS; col++)
-                o->views[slot][row][col] = map[row][g->level.scroll_x + col];
+                o->views[slot][row][col] = g->levels[map + row * LEVEL_COLS + g->level.scroll_x + col];
     }
 }
 

@@ -19,13 +19,13 @@ void monsters_step(struct game *g, const struct resources *r, struct frame_outpu
                  monster_sprite_index(level, m->shown_frame));          /* erase */
 
         uint16_t pos = m->path_pos;
-        int8_t dx = level_record_byte(g, r, pos);
+        int8_t dx = level_byte(g, pos);
         if (dx == PATH_RESTART) {
             pos = 0;
-            dx = level_record_byte(g, r, pos);
+            dx = level_byte(g, pos);
         }
         m->x = (int16_t)(m->x + dx);
-        m->y = (int16_t)(m->y + level_record_byte(g, r, (int32_t)pos + 1));
+        m->y = (int16_t)(m->y + level_byte(g, pos + 1));
         m->path_pos = (uint16_t)(pos + 2);
 
         m->shown_frame = m->anim_frame;

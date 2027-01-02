@@ -3,7 +3,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TILE_SIDE = 16 };
+/* A map byte can be any number. The original finds a tile by its number
+ * alone, so behind the real tiles it cuts more of them out of the sprites.
+ * Level -1 shows some. They follow the other images of a tileset. */
+enum { TILE_SIDE = 16, TILE_NUMBERS = 256 };
 
 /* RleExpandCore counts emitted bytes separately from the write position.
  * At a bank boundary the next block writes from the preceding paragraph.
@@ -56,17 +59,20 @@ int data_decode_rle_tileset(const uint8_t *segment, unsigned bpp, struct data_ti
     uint8_t *tiles = expand_tileset(segment + 4, size);
     if (!tiles)
         return 0;
-    const size_t count = data_u32(tiles);
-    tileset->resources = calloc(count, sizeof *tileset->resources);
-    tileset->resource_count = tileset->resources ? count : 0;
-    int ok = tileset->resources != NULL, is_tile = 1;
-    for (size_t i = 0; ok && i < count; ++i) {
-        const size_t start = data_u32(tiles + 4 + 4 * i);
-        const size_t end = i + 1 < count ? data_u32(tiles + 8 + 4 * i) : size;
-        const uint8_t *from = tiles + start;
+    const size_t count = data_u32(tiles), first = data_u32(tiles + 4);
+    /* The tiles come first. Each sprite starts with its size. */
+    size_t tile_count = 0;
+    while (tile_count + 1 < count && data_u32(tiles + 8 + 4 * tile_count) == first + (tile_count + 1) * tile_bytes)
+        ++tile_count;
+    const size_t total = tile_count ? count + TILE_NUMBERS - tile_count : count;
+    tileset->resources = calloc(total, sizeof *tileset->resources);
+    tileset->resource_count = tileset->resources ? total : 0;
+    int ok = tileset->resources != NULL;
+    for (size_t i = 0; ok && i < total; ++i) {
+        const int is_tile = i < tile_count || i >= count;
+        const uint8_t *from = tiles + (i < count ? data_u32(tiles + 4 + 4 * i) :
+                                                   first + (tile_count + i - count) * tile_bytes);
         struct data_image *image = &tileset->resources[i];
-        /* The tiles come first. Each sprite starts with its size. */
-        is_tile = is_tile && end - start == tile_bytes;
         image->kind = is_tile ? DATA_IMAGE_TILE : DATA_IMAGE_SPRITE;
         image->width = is_tile ? TILE_SIDE : data_u16(from);
         image->height = image->stored_height = is_tile ? TILE_SIDE : data_u16(from + 2);
@@ -99,8 +105,9 @@ int data_decode_ega(const uint8_t *file, size_t file_size,
     const size_t count = file_size < 4 ? 0 : data_u32(file);
     if (count == 0 || count > MAX_IMAGES || file_size < 4 + 4 * count)
         return 0;
-    *images = calloc(count, sizeof **images);
+    *images = calloc(count + TILE_NUMBERS, sizeof **images);
     *image_count = *images ? count : 0;
+    size_t tile_count = 0;
     size_t start = 4 + 4 * count;
     for (size_t i = 0; i < *image_count; ++i) {
         const size_t end = i + 1 < count ? data_u32(file + 8 + 4 * i) : file_size;
@@ -121,7 +128,16 @@ int data_decode_ega(const uint8_t *file, size_t file_size,
         if (!allocate_pixels(image))
             return 0;
         unpack_planes(from + (is_tile ? 0 : 4), image);
+        tile_count += is_tile && tile_count == i;
         start = end;
+    }
+    /* EGA draws from a cache of the real tiles. The memory behind it is black. */
+    for (; *image_count && tile_count < TILE_NUMBERS; ++tile_count) {
+        struct data_image *image = &(*images)[(*image_count)++];
+        *image = (struct data_image){TILE_SIDE, TILE_SIDE, TILE_SIDE, TILE_SIDE, DATA_IMAGE_TILE, NULL, 0};
+        if (!allocate_pixels(image))
+            return 0;
+        memset(image->pixels, 0, image->pixel_count);
     }
     return *image_count != 0;
 }

@@ -8,7 +8,7 @@
 class GameScene {
     def::SceneMotion motion_;
     std::vector<def::PresentedObject> background_;
-    uint8_t tiles_[LEVEL_ROWS][LEVEL_COLS]{};
+    uint16_t tiles_[LEVEL_ROWS][LEVEL_COLS]{}; // image numbers
 public:
     static constexpr unsigned shots = 2 + MONSTER_COUNT, bursts = shots + SHOT_COUNT;
 

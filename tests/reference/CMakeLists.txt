@@ -8,9 +8,10 @@ target_include_directories(speaker_sound PRIVATE "${port}/present")
 target_compile_definitions(speaker_sound PRIVATE DAVE_SOUND_TEST)
 target_link_libraries(speaker_sound PRIVATE dave_data def::engine)
 add_test(NAME speaker_sound COMMAND speaker_sound)
-add_executable(present_pixels "${port}/tests/present_test.c" "${port}/present/present.c")
-target_include_directories(present_pixels PRIVATE "${port}/present")
-target_link_libraries(present_pixels PRIVATE dave_game dave_data)
+# The renderer's own test runs with the structures of its own checkout.
+file(GLOB reference_game CONFIGURE_DEPENDS "${port}/game/*.c")
+add_executable(present_pixels "${port}/tests/present_test.c" "${port}/present/present.c" ${reference_game})
+target_include_directories(present_pixels PRIVATE "${port}/game" "${port}/data" "${port}/present")
 add_test(NAME present_pixels COMMAND present_pixels)
 if(DAVE_SDL)
     add_executable(platform_test "${port}/platform/platform_test.c"

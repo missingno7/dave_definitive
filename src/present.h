@@ -46,10 +46,13 @@ struct present {
 };
 def::IndexedCatalog import_art(const data_presentation& data);
 int present_init(present*, const data_bundle&, unsigned, const def::IndexedCatalog*);
+constexpr int present_tile_count = 53;
 constexpr int present_shift_mask(unsigned mode) {
     return mode == DATA_MODE_CGA ? 2 : mode == DATA_MODE_EGA ? 6 : 0;
 }
 int present_sprite_id(const present*, int, int);
+// The image of a map byte. Numbers past the named tiles have theirs after all sprites.
+int present_tile_image(const present*, int number);
 int present_apply(present*, const draw_cmd*, const frame_output*);
 int present_frame(present*, const frame_output*, unsigned*);
 def::IndexedBitmap present_glyph(const present&, unsigned mode, unsigned ch, bool inverse);

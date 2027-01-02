@@ -35,10 +35,11 @@ enum {
 #define EXPLOSION_COUNT 6
 #define SCORE_ENTRIES 5
 
-static inline int valid_level(int index)
-{
-    return index >= 0 && index < LEVEL_COUNT;
-}
+/* A level record holds the monster path, the map and 24 spare bytes. A warp
+ * without a target loads level -1, the record in front of the first. */
+#define LEVEL_PATH_BYTES 256
+#define LEVEL_RECORD_BYTES 1280
+#define LEVEL_BYTES ((LEVEL_COUNT + 1) * LEVEL_RECORD_BYTES)
 
 struct player {
     int16_t  x, y;           /* g_player_x, g_player_y: view pixels; y wraps as 8 bits in jumps (U-G2) */
@@ -88,7 +89,7 @@ struct explosion {
 };
 
 struct level_state {
-    int16_t index;           /* g_current_level: 0-based; -1 is reachable (U-M3) */
+    int16_t index;           /* g_current_level: 0-based; -1 after the warp out of level 6 (U-M3) */
     int8_t  backup[LEVEL_ROWS][LEVEL_COLS];  /* g_tiles: copy of the current level's live
                                 map taken by load_level; restore_level_map copies it back */
     int16_t scroll_x;        /* g_scroll_x: first visible column, 0..80 */
@@ -156,13 +157,12 @@ struct game {
     struct inventory inv;
     struct level_state level;
     uint64_t level_instance;
-    /* D8: the live maps of ALL levels for the whole program run (the
-     * original's g_levels records, edited in place). They start as the
-     * resource maps; pickups edit the current one; restore_level_map undoes
-     * edits from level.backup. An edit made after a restore persists into
-     * later visits of that level (N2-6), exactly as in the original. */
-    int8_t level_maps[LEVEL_COUNT][LEVEL_ROWS][LEVEL_COLS];
-    int8_t stray_map[LEVEL_ROWS][LEVEL_COLS];   /* live map of level -1 (D4 stand-in) */
+    /* The records of all levels for the whole program run, from level -1 on
+     * and edited in place like the original's g_levels. Pickups edit the
+     * current map and restore_level_map undoes that from level.backup. An
+     * edit made after a restore, or beside the map, stays for later visits
+     * (N2-6). */
+    int8_t levels[LEVEL_BYTES];
     struct anim_state anim;  /* g_anim_tiles, g_anim_tick_divider */
     struct monster monsters[MONSTER_COUNT];
     struct shot shots[SHOT_COUNT];
@@ -176,16 +176,16 @@ struct game {
 };
 
 
+/* Where the record of the current level starts in game.levels. */
+static inline int level_start(const struct game *g)
+{
+    return (g->level.index + 1) * LEVEL_RECORD_BYTES;
+}
+
 /* The live map of the current level (D8). */
 static inline int8_t (*level_live_map(struct game *g))[LEVEL_COLS]
 {
-    return valid_level(g->level.index)
-        ? g->level_maps[g->level.index] : g->stray_map;
-}
-static inline const int8_t (*level_live_map_c(const struct game *g))[LEVEL_COLS]
-{
-    return valid_level(g->level.index)
-        ? g->level_maps[g->level.index] : g->stray_map;
+    return (int8_t (*)[LEVEL_COLS])(g->levels + level_start(g) + LEVEL_PATH_BYTES);
 }
 
 /* What Dave looks like (struct player.pose), named after the original's

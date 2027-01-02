@@ -9,8 +9,8 @@
  *
  * Quirks reproduced on purpose:
  *  - the left exit requires Dave above the map. The right exit accepts any
- *    height. On levels without a warp zone, the original target decodes to
- *    level -1, which uses the stand-in described in level.c;
+ *    height. A level without a warp zone leads to level -1. Only level 6
+ *    has both an open way out and no zone (level.c);
  *  - the warp checks g_level_visited[level] BEFORE the level changes: a
  *    warp zone, once used, bounces Dave back (x = 4 or 0x130) instead;
  *  - level_complete restores the pristine map before anything else and
@@ -83,10 +83,7 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
     int at_right_exit = g->level.scroll_x == 80 && g->dave.x > 0x132;
     if (!at_left_exit && !at_right_exit)
         SEQ_DONE();
-    /* g_level_visited[-1] would be the word in front of the table (a near
-     * pointer, never 1): level -1 counts as unvisited */
-    int visited = valid_level(s->n) && g->level.warp_used[s->n] == 1;
-    if (g->level.in_warp_zone == 1 || visited) {
+    if (g->level.in_warp_zone == 1 || g->level.warp_used[s->n] == 1) {
         g->dave.x = g->dave.x < 2 ? 4 : 0x130;
         SEQ_DONE();
     }
@@ -123,8 +120,7 @@ void check_warp_transition(struct game *g, const struct resources *r, struct fra
 
     /* leave the level (pristine map back) and load the target */
     restore_level_map(g);
-    if (valid_level(s->n))
-        g->level.warp_used[s->n] = 1;
+    g->level.warp_used[s->n] = 1;
     g->level.warp_return = s->n;
     const struct warp_entrance *warp = &rules_for_level(r, s->n)->warp;
     g->level.index = warp->target;
