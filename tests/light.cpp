@@ -2,6 +2,7 @@
 #include <definitive/sdl_bitmap.hpp>
 #include <cstring>
 #include <iostream>
+#include <set>
 
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(#expr); } while (0)
 
@@ -9,13 +10,14 @@ namespace {
 // The first line of the output for a line of the original screen.
 int line(int y, const def::Box& area) { return int(std::round(y * area.h / 200.)); }
 
-void enter(client::Window& w, int level, int column) {
+void enter(client::Window& w, unsigned mode, int level, int column) {
     auto& s = *w.session;
     auto& g = s.state;
     frame_input input{};
+    s.config.video_mode = int16_t(mode + 1);
     g.seq = {};
     s.out = {};
-    out_draw(&s.out, DRAW_SET_VIDEO_MODE, 3, 0, 0, 0);
+    out_draw(&s.out, DRAW_SET_VIDEO_MODE, int(mode) + 1, 0, 0, 0);
     init_game_state(&g, &s.out);
     g.mode = MODE_PLAY;
     g.level.index = int16_t(level);
@@ -39,69 +41,141 @@ std::vector<def::Color> draw(client::Window& w, def::Box area, bool lighting) {
     return pixels;
 }
 
-// Light belongs to the field of play of a pack that declares it. The bars, the game and other packs do not know of it.
-void check(client::Window& w, def::Box area) {
-    for (int level = 0; level < LEVEL_COUNT; ++level) {
-        enter(w, level, 0);
-        const auto before = std::make_unique<game>(w.session->state);
-        const auto plain = draw(w, area, false), lit = draw(w, area, true);
-        CHECK(!std::memcmp(before.get(), &w.session->state, sizeof(game)));
-        bool changed = false;
-        for (std::size_t at = 0; at < plain.size(); ++at) {
-            const int y = int(at / area.w);
-            if (plain[at] == lit[at]) continue;
-            CHECK(y >= line(16, area) && y < line(166, area));
-            changed = true;
+// Light belongs to the field of play. The bars and the game do not know of it. What shines never gets darker.
+void check_light(client::Window& w, client::Window& plain_window, def::Box area) {
+    for (unsigned mode = 0; mode < DATA_MODE_COUNT; ++mode)
+        for (int level = 0; level < LEVEL_COUNT; ++level) {
+            enter(w, mode, level, 0);
+            enter(plain_window, mode, level, 0);
+            CHECK(w.room_light());
+            const auto before = std::make_unique<game>(w.session->state);
+            const auto plain = draw(w, area, false), lit = draw(w, area, true);
+            CHECK(!std::memcmp(before.get(), &w.session->state, sizeof(game)));
+            CHECK(plain == draw(plain_window, area, true));
+            std::size_t changed = 0, kept = 0;
+            const auto world = w.scene.sample(0, false);
+            std::set<int> behind; // tiles behind an actor stay in the light of the room
+            for (const auto& object : world.objects)
+                if (object.id.slot >= 100 && client::Window::covered(world, object)) behind.insert(int(object.id.slot) - 100);
+            for (std::size_t at = 0; at < plain.size(); ++at) {
+                const int y = int(at / area.w), x = int(at % area.w);
+                if (y < line(16, area) || y >= line(166, area)) {
+                    CHECK(plain[at] == lit[at]);
+                    continue;
+                }
+                changed += plain[at] != lit[at];
+                const int column = x * 20 / area.w, row = (y - line(16, area)) * 150 / (line(166, area) - line(16, area)) / 16;
+                const int tile = w.tile_at(column, row);
+                if (!behind.contains(row * LEVEL_COLS + column) && w.scene_pack.light(GameScene::tile_key(mode, tile))) {
+                    CHECK(lit[at].r >= plain[at].r && lit[at].g >= plain[at].g && lit[at].b >= plain[at].b);
+                    ++kept;
+                }
+            }
+            CHECK(changed > lit.size() / 50 && kept);
         }
-        CHECK(changed == w.room_light().has_value());
+}
+
+// Full light without glow must not change a single pixel, whatever filter and art the player has chosen.
+void check_full_light(client::Window& w, def::Box area) {
+    for (auto& layer : w.pack_layers) {
+        for (auto& [id, lamp] : layer.lights)
+            if (lamp) lamp->color = {0, 0, 0, lamp->color.a};
+        for (auto& [id, room] : layer.room_lights) room = {255, 255, 255};
+    }
+    for (const int density : {1, 2, 3}) {
+        if (density > 1) {
+            // Art of our own for a part of the items, so that original tiles remain beside it.
+            def::PackLayer painted;
+            for (const auto& [id, item] : w.faithful_art->items()) {
+                if (!item.name.starts_with("vga/") || item.kind == def::PackKind::layer || item.frames.empty() ||
+                    item.name.starts_with("vga/hazard/plasma") || item.name.starts_with("vga/tile/rock")) continue;
+                auto own = item;
+                for (auto& frame : own.frames) {
+                    std::vector<def::Color> pixels;
+                    for (int y = 0; y < item.height * density; ++y)
+                        for (int x = 0; x < item.width * density; ++x) {
+                            const auto c = frame->pixel(x / density, y / density);
+                            pixels.push_back({std::uint8_t(c.g / 2 + 60 * (x & 1)), c.r, std::uint8_t(c.b / 2 + 70 * (y & 1)), c.a});
+                        }
+                    frame = std::make_shared<def::Image>(item.width * density, item.height * density, std::move(pixels));
+                }
+                painted.replacements.emplace(id, std::move(own));
+            }
+            if (density == 2) w.pack_layers.push_back(std::move(painted));
+            else w.pack_layers.back() = std::move(painted);
+            w.named_art[DATA_MODE_VGA] = true;
+        }
+        w.values.hd = density > 1;
+        w.scene_pack.use(w.faithful_art.get(), w.pack_layers);
+        w.sprites.invalidate();
+        for (unsigned mode = density > 1 ? DATA_MODE_VGA : 0; mode < DATA_MODE_COUNT; ++mode)
+            for (const int level : {2, 3, 4, 7})
+                for (const bool smooth : {false, true})
+                    for (const auto filter : {def::Filter::Nearest, def::Filter::Linear, def::Filter::PixelArt, def::Filter::Contour}) {
+                        w.values.filter = w.values.pack_filter = filter;
+                        w.values.interpolate = smooth;
+                        enter(w, mode, level, 0);
+                        const auto plain = draw(w, area, false), lit = draw(w, area, true);
+                        CHECK(!w.shining.empty());
+                        // Walls fade the light of the room. Compare the pixels whose surroundings have all of it, and what shines.
+                        const auto& map = w.light_map;
+                        const auto world = w.scene.sample(0, false);
+                        const auto full = [&](int x, int y) {
+                            const double px = (x + .5) * 320 / area.w, py = (y + .5) * 200 / area.h;
+                            for (const auto i : w.shining) {
+                                const auto& object = world.objects[i];
+                                const double in = 320. / area.w, left = object.position.x - world.camera.x, top = object.position.y;
+                                if (object.id.slot >= 100 && px > left + in && px < left + 16 - in && py > top + in && py < top + 16 - in)
+                                    return true;
+                            }
+                            const int column = int((px - map.offset_x()) / map.cell()), row = int((py - 16 - map.offset_y()) / map.cell());
+                            for (int v = row - 1; v <= row + 1; ++v)
+                                for (int u = column - 1; u <= column + 1; ++u) {
+                                    if (u < 0 || v < 0 || u >= map.columns() || v >= map.rows()) return false;
+                                    const auto at = std::size_t(v) * map.columns() + u;
+                                    if (map.shade()[at] != def::Color{255, 255, 255, map.shade()[at].a}) return false;
+                                }
+                            return true;
+                        };
+                        int differ = 0, compared = 0;
+                        for (int y = line(16, area); y < line(166, area); ++y)
+                            for (int x = 0; x < area.w; ++x)
+                                if (full(x, y)) ++compared, differ += plain[std::size_t(y) * area.w + x] != lit[std::size_t(y) * area.w + x];
+                        CHECK(compared > area.w * area.h / 10);
+                        if (differ)
+                            throw std::runtime_error("full light changes " + std::to_string(differ) + " of " + std::to_string(compared) + " pixels: mode " +
+                                std::to_string(mode) + " level " + std::to_string(level + 1) + " density " + std::to_string(density) +
+                                (smooth ? " smooth " : " stepped ") + def::filter_keys[int(filter)]);
+                    }
     }
 }
 
-// Draw a running level for people to look at.
-void film(client::Window& w, def::Box area, char** argv) {
-    const int level = std::stoi(argv[0]), frames = std::stoi(argv[2]), direction = std::stoi(argv[3]);
-    const bool lighting = std::stoi(argv[4]) != 0;
-    enter(w, level - 1, std::stoi(argv[1]));
-    w.values.interpolate = true;
-    std::uint64_t spent = 0;
-    for (int i = 0; i < frames; ++i) {
-        for (w.elapsed += 1. / 30; w.elapsed >= w.session->period(); w.elapsed -= w.session->period()) {
-            frame_input input{};
-            input.dir = int16_t(i < 20 ? int(DIR_NONE) : direction);
-            w.session->step(input);
-            w.session->apply_picture();
-            w.publish();
-            w.presentation_seconds += w.session->period();
-        }
-        const auto begun = SDL_GetTicksNS();
-        w.values.lighting = lighting;
-        w.draw_picture(area);
-        spent += SDL_GetTicksNS() - begun;
-        const SDL_Rect rect{0, 0, area.w, area.h};
-        const auto picture = def::sdl::read_pixels(w.display.renderer(), &rect);
-        char name[16];
-        std::snprintf(name, sizeof name, "%04d.png", i);
-        CHECK(picture && SDL_SavePNG(picture.get(), (fs::path(argv[5]) / name).string().c_str()));
-    }
-    std::cout << spent / 1e6 / frames << " ms for a picture\n";
-}
 } // namespace
 
-// light DATA PACK [LEVEL COLUMN FRAMES DIRECTION LIGHT FOLDER]
+// light DATA LIGHT
 int main(int argc, char** argv) try {
-    CHECK(argc == 3 || argc == 9);
+    CHECK(argc == 3);
     def::sdl::Runtime runtime{SDL_INIT_VIDEO};
     Options opts;
     opts.data = argv[1];
-    opts.video = 3;
     opts.frames = 100000;
-    opts.pack_dirs.push_back(argv[2]);
-    client::Window w(opts);
-    const def::Box area = argc == 3 ? def::Box{0, 0, 640, 480} : def::Box{0, 0, 1280, 960};
-    CHECK(SDL_SetWindowSize(w.display.window(), area.w, area.h));
-    w.ui.update();
-    if (argc == 3) check(w, area);
-    else film(w, area, argv + 3);
+    client::Window plain(opts, {});
+    client::Window w(opts, {argv[2]});
+    const def::Box area{0, 0, 640, 400}; // two whole pixels for each one, so all paths draw the same places
+    for (auto* window : {&w, &plain}) {
+        CHECK(SDL_SetWindowSize(window->display.window(), area.w, area.h));
+        window->ui.update();
+        window->values.frame_scale = def::FrameScale::stretch;
+    }
+    CHECK(!w.values.lighting);
+    check_light(w, plain, area);
+    for (const def::Box size : {area, def::Box{0, 0, 800, 600}}) {
+        client::Window fresh(opts, {argv[2]});
+        CHECK(SDL_SetWindowSize(fresh.display.window(), size.w, size.h));
+        fresh.ui.update();
+        fresh.values.frame_scale = def::FrameScale::stretch;
+        check_full_light(fresh, size);
+    }
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";

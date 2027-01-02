@@ -34,7 +34,7 @@ static void paint_explosion(def::PackItem& item) {
 static void demo_input_cuts(Options opt) {
     using namespace menu_test;
     opt.frames = 10000;
-    client::Window w(opt, std::nullopt);
+    client::Window w(opt, {});
     for (int i = 0; i < 3000 && w.session->state.mode != MODE_DEMO; ++i) w.advance();
     CHECK(w.session->state.mode == MODE_DEMO);
     const auto area = w.ui.output();
@@ -81,7 +81,7 @@ static void edited_touch(Options opt) {
     using namespace menu_test;
     using Menu = client::Window::SystemMenu;
     opt.touch = true;
-    client::Window w(opt, std::nullopt);
+    client::Window w(opt, {});
     const auto resize = [&](int width, int height) {
         CHECK(SDL_SetWindowSize(w.display.window(), width, height));
         SDL_Event event{};

@@ -51,7 +51,7 @@ struct Step {
 struct Variant {
     std::string_view name;
     unsigned pictures;
-    bool irregular{}, smooth{}, muted{}, stall{}, hud = true, packed{}, framed{}, slow_picture{};
+    bool irregular{}, smooth{}, muted{}, stall{}, hud = true, packed{}, framed{}, slow_picture{}, lit{};
 };
 
 void post(SDL_Event e) {
@@ -139,6 +139,8 @@ void play(const fs::path& data, const fs::path& pack, const std::vector<unsigned
     if (variant.packed)
         require(w.has_pack_art() && w.session->has_pack_audio(), "Generated pack replacements missing");
     w.values.muted = variant.muted;
+    require(!variant.lit || def::pack_room_light(w.pack_layers, layer_binding(DATA_MODE_VGA, 0)), "The light layer is not beside the test");
+    w.values.lighting = variant.lit;
     w.display.set_vsync(false);
     w.display.set_window_size(320, 240);
     const auto window = SDL_GetWindowID(w.display.window());
@@ -306,7 +308,8 @@ int main(int argc, char** argv) try {
         Variant{.name = "fractional", .pictures = 3, .smooth = true},
         Variant{.name = "stalled audio", .pictures = 1, .stall = true},
         Variant{.name = "HUD omitted", .pictures = 1, .hud = false},
-        Variant{.name = "generated pack", .pictures = 3, .smooth = true, .packed = true}
+        Variant{.name = "generated pack", .pictures = 3, .smooth = true, .packed = true},
+        Variant{.name = "lit", .pictures = 1, .smooth = true, .lit = true}
     }) play(argv[1], argv[2], samples, variant, expected);
     std::cout << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()
               << " seconds\n";

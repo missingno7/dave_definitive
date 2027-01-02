@@ -25,7 +25,7 @@ public:
         std::array<std::optional<std::uint64_t>, 4> neighbors;
     };
     std::optional<TileCell> cell(unsigned slot, unsigned mode) const;
-    // The tile on the screen, or nothing outside the view.
+    // The image of the tile on the screen, or nothing outside the view.
     std::optional<int> tile(int column, int row) const {
         if (!world_ || column < column_ || column >= column_ + VIEW_COLUMNS || row < 0 || row >= LEVEL_ROWS) return std::nullopt;
         return tiles_[row][column];

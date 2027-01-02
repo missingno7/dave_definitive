@@ -44,7 +44,7 @@ target_include_directories(dave_platform PUBLIC native/platform)
 target_link_libraries(dave_platform PUBLIC dave_game)
 include(cmake/Logic.cmake)
 
-add_library(session STATIC src/session.cpp src/present.cpp src/page.cpp src/scene.cpp src/pack.cpp)
+add_library(session STATIC src/session.cpp src/present.cpp src/page.cpp src/scene.cpp src/pack.cpp src/adapter_art.cpp)
 target_include_directories(session PUBLIC src)
 target_link_libraries(session PUBLIC simulation dave_data def::engine)
 if(ANDROID)
@@ -82,6 +82,12 @@ if(DAVE_SDL)
 endif()
 if(MINGW)
     target_link_options(dave_definitive PRIVATE -static)
+endif()
+if(NOT ANDROID)
+    # Lamps for the original graphics. The game loads the folder beside it.
+    add_custom_command(TARGET dave_definitive POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/packs/light" "$<TARGET_FILE_DIR:dave_definitive>/light")
+    install(DIRECTORY packs/light DESTINATION .)
 endif()
 install(TARGETS dave_definitive RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES "${DEF_ENGINE}/LICENSE" DESTINATION . RENAME ENGINE-LICENSE.txt)
@@ -144,18 +150,19 @@ if(BUILD_TESTING)
                 --tablet-pictures "${CMAKE_CURRENT_BINARY_DIR}/tablet-pictures")
             add_executable(light_test tests/light.cpp)
             target_link_libraries(light_test PRIVATE frontend)
+            add_test(NAME sdl_light COMMAND light_test "${DAVE_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/packs/light")
             add_executable(pack_test tests/pack.cpp)
             target_link_libraries(pack_test PRIVATE frontend)
             add_test(NAME sdl_pack_round_trip COMMAND pack_test "${DAVE_DATA}")
             set_tests_properties(sdl_pack_round_trip PROPERTIES TIMEOUT 90 ENVIRONMENT
                 "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
-            set_tests_properties(sdl_playback sdl_interactive sdl_pages sdl_default_picture sdl_tablet_layout PROPERTIES TIMEOUT 15
+            set_tests_properties(sdl_light sdl_playback sdl_interactive sdl_pages sdl_default_picture sdl_tablet_layout PROPERTIES TIMEOUT 15
                 ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
             set_tests_properties(sdl_pages sdl_default_picture PROPERTIES TIMEOUT 60)
+            set_tests_properties(sdl_light PROPERTIES TIMEOUT 90)
             if(DAVE_HD_PACK)
                 add_test(NAME sdl_hd_pack COMMAND page_test "${DAVE_DATA}" --verify-hd "${DAVE_HD_PACK}")
-                add_test(NAME sdl_light COMMAND light_test "${DAVE_DATA}" "${DAVE_HD_PACK}")
-                set_tests_properties(sdl_hd_pack sdl_light PROPERTIES TIMEOUT 90 ENVIRONMENT
+                set_tests_properties(sdl_hd_pack PROPERTIES TIMEOUT 90 ENVIRONMENT
                     "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
             endif()
         endif()
@@ -172,7 +179,7 @@ if(BUILD_TESTING)
                 add_test(NAME presentation_independence COMMAND "${Python3_EXECUTABLE}" -B
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/route_input.py" $<TARGET_FILE:independence>
                     "${DAVE_DATA}" "${DAVE_LEVEL1}")
-                set_tests_properties(presentation_independence PROPERTIES TIMEOUT 55 ENVIRONMENT
+                set_tests_properties(presentation_independence PROPERTIES TIMEOUT 90 ENVIRONMENT
                     "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
             endif()
         endif()

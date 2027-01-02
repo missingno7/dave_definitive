@@ -84,9 +84,11 @@ void check_scene(client::Window& window, std::uint64_t& replacements, bool pack_
             }
         }
         // The same picture with light. The comparison of the next ticks shows that the game did not notice.
+        if (!window.room_light()) throw std::runtime_error("The artwork pack gives no light");
+        window.values.lighting = true;
         window.render_level({0, 0, 320, 200});
         replacements += parts.size();
-        window.values.hd = window.values.interpolate = false;
+        window.values.hd = window.values.interpolate = window.values.lighting = false;
         window.elapsed = 0;
     }
 }

@@ -9,7 +9,7 @@ struct Values {
     def::FrameScale frame_scale = def::FrameScale::fit;
     def::sdl::TouchControls touch = def::sdl::TouchControls::automatic;
     int volume = 100;
-    bool fullscreen{}, interpolate{}, hd{}, lighting = true, spatial{}, muted{}, pack_sounds{};
+    bool fullscreen{}, interpolate{}, hd{}, lighting{}, spatial{}, muted{}, pack_sounds{};
 };
 
 inline Values defaults() {
@@ -36,10 +36,7 @@ inline constexpr std::array fields{
     standard_field<Standard::scale, &Values::frame_scale, Values>(),
     standard_field<Standard::interpolation, &Values::interpolate, Values>(),
     standard_field<Standard::pack_artwork, &Values::hd, Values>(),
-    MenuField{Standard::custom, {"lighting", "Lighting", {def::SettingNumber::toggle},
-        [](const Values& v) { return int(v.lighting); },
-        [](Values& v, int on) { v.lighting = on != 0; }, "Lamps, fire and shadows of the artwork pack"},
-        def::sdl::SettingsPage::picture},
+    standard_field<Standard::lighting, &Values::lighting, Values>(),
     standard_field<Standard::volume, &Values::volume, Values>(),
     standard_field<Standard::mute, &Values::muted, Values>(),
     standard_field<Standard::directional_sound, &Values::spatial, Values>(),

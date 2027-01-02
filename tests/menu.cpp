@@ -129,7 +129,7 @@ void classic_panel(Window& w, const fs::path& file) {
     CHECK(!w.system.paused());
     for (int i = 0; i < 60 && w.session->state.seq.panel.pc; ++i) w.advance();
     CHECK(!w.session->state.seq.panel.pc);
-    Window after(w.opt, std::nullopt, file);
+    Window after(w.opt, {}, file);
     CHECK(after.session->config.video_mode == 2 && after.session->screen.mode == DATA_MODE_EGA);
     CHECK(std::ranges::equal(after.session->config.keys, w.session->config.keys));
 }
@@ -150,7 +150,7 @@ int main(int argc, char** argv) try {
     opt.data = argv[1];
     opt.frames = 10000;
     {
-        Window bare(opt, std::nullopt);
+        Window bare(opt, {});
         CHECK(bare.values.touch == TouchMode::automatic && !bare.system.controls_shown());
         const auto fire = bare.system.control_bounds("fire");
         tap(bare, fire);
@@ -185,18 +185,18 @@ int main(int argc, char** argv) try {
         CHECK(def::write_text_file_atomic(reserved_file, json).status == def::TextWriteStatus::Written);
         Options bare = opt;
         bare.pack_dirs.clear();
-        Window reserved(bare, std::nullopt, reserved_file);
+        Window reserved(bare, {}, reserved_file);
         CHECK(reserved.session->config.keys[BIND_N] == keyboard_scan(SDL_SCANCODE_UP));
         CHECK(!reserved.configuration.warnings().empty());
         const auto collision_file = work / "duplicate.json";
         const auto duplicate = R"({"bindings":{"right":{"key":)" + std::to_string(SDL_SCANCODE_KP_4) + "}}}";
         CHECK(def::write_text_file_atomic(collision_file, duplicate).status == def::TextWriteStatus::Written);
-        Window shared(bare, std::nullopt, collision_file);
+        Window shared(bare, {}, collision_file);
         auto expected = client::defaults().native;
         expected.keys[BIND_E] = expected.keys[BIND_W];
         CHECK(std::ranges::equal(shared.session->config.keys, expected.keys));
     }
-    Window w(opt, std::nullopt, file);
+    Window w(opt, {}, file);
     w.display.set_vsync(false);
     w.frame(100000000);
     key(w, SDL_SCANCODE_SPACE);
@@ -288,7 +288,7 @@ int main(int argc, char** argv) try {
     Options restart = opt;
     restart.pack_dirs.clear();
     restart.touch = true;
-    Window after(restart, std::nullopt, file);
+    Window after(restart, {}, file);
     swap_arrows(after);
     SDL_Event arrow{};
     arrow.type = SDL_EVENT_KEY_DOWN;
@@ -318,7 +318,7 @@ int main(int argc, char** argv) try {
     Options visual = opt;
     visual.pack_dirs.clear();
     visual.touch = true;
-    Window screen(visual, std::nullopt);
+    Window screen(visual, {});
     screen.frame(100000000);
     key(screen, SDL_SCANCODE_SPACE);
     screen.frame(200000000);
