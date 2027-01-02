@@ -6,7 +6,7 @@
 #define CHECK(expr)                                                                                          \
     do {                                                                                                     \
         if (!(expr)) {                                                                                       \
-            fprintf(stderr, "dave-p4: check failed at %s:%d: %s\n", __FILE__, __LINE__, #expr);              \
+            fprintf(stderr, "steps: check failed at %s:%d: %s\n", __FILE__, __LINE__, #expr);              \
             exit(1);                                                                                         \
         }                                                                                                    \
     } while (0)
@@ -116,9 +116,9 @@ static void test_pickups_beside_the_map(void) {
     *hidden = TROPHY;
     game.dave.x = -16;
     game.dave.y = 17;
-    pick_up_items(&game, &resources, &output);
+    pick_up_items(&game, &output);
     CHECK(game.inv.got_trophy && game.score == 1000 && *hidden == 0);
-    pick_up_items(&game, &resources, &output);
+    pick_up_items(&game, &output);
     CHECK(game.score == 1000);
     restore_level_map(&game);
     CHECK(*hidden == 0);
@@ -130,10 +130,10 @@ static void test_pickups_beside_the_map(void) {
     game.dave.x = 3 * 16;
     game.dave.y = 160;
     record(8)[9] = DOOR;
-    pick_up_items(&game, &resources, &output);
+    pick_up_items(&game, &output);
     CHECK(!game.level.done);
     game.inv.got_trophy = 1;
-    pick_up_items(&game, &resources, &output);
+    pick_up_items(&game, &output);
     CHECK(game.level.done);
 }
 
@@ -458,6 +458,6 @@ int main(void) {
     test_ending_light();
     test_death_wait_repeated_polls();
     test_sound_wait_repoll_and_resume();
-    puts("dave-p4: normal order, long scroll, zero-retrace quit, death polling, sound gate passed");
+    puts("steps: normal order, long scroll, zero-retrace quit, death polling, sound gate passed");
     return 0;
 }

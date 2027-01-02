@@ -33,7 +33,7 @@ static void run_pipeline(struct game *g, const struct resources *r, struct frame
     shots_step(g, r, out);
     anim_step(&g->anim, g->level.scroll_x, out);
     check_collisions(g, r, out);
-    pick_up_items(g, r, out);
+    pick_up_items(g, out);
     SEQ_CALL(23, level_complete(g, r, input, out));
     SEQ_CALL(24, check_warp_transition(g, r, input, out));
     player_update_jetpack(g, out);

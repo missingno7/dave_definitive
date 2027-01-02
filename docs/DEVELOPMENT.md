@@ -35,7 +35,7 @@ Run `--export-pack DIR` to make a private reference catalog. Each declaration ha
 
 ## Verification
 
-See [fidelity notes](open-questions.md) for original quirks and remaining gaps.
+See [fidelity notes](open-questions.md) for the faults of the original that are kept and for remaining gaps.
 
 ```powershell
 cmake -S . -B build-core -G Ninja -DCMAKE_BUILD_TYPE=Release -DDAVE_SDL=OFF -DDAVE_DATA=../dave_recon/assets
@@ -46,13 +46,13 @@ ctest --test-dir build-core --output-on-failure --no-tests=error
 
 `--frames N` limits retraces, uses a fixed time-of-day input for attract mode and disables persistence. `--headless` defaults to 120 retraces. `--video cga|ega|vga` selects the starting adapter. `--dump-frame FILE` writes 64,000 row-major palette indices from the classic path even with enhanced output. Interactive diagnostics use `DEF_DEBUG` and `DEF_REPORT`.
 
-Without `DAVE_DATA`, CTest runs the synthetic continuation checks and any available upstream tests. With local data, `game_scene` checks fractional motion, camera movement, slot reuse, cuts and simulation independence in all three modes. `reference_video` compares 20,000 retraces per mode against the independent C renderer on the same command batches. Set `-DDAVE_REFERENCE_TESTS=OFF` for a standalone build. With SDL, it also enables title comparisons and a simulated keyboard session with focus loss, menu pause, filter changes, mute, interpolation and readback of a synthetic HD tile. The reference executable runs on local copies under the build tree. Its phase-zero title is corrected for the two animated tiles using the initial phase measured in DOS. The original increments an uninitialized register (DI at CS:08B9). The same phase was observed at VGA startup and after score entry. The client applies the adapter phase at each title entry.
+Without `DAVE_DATA`, CTest runs the synthetic checks `retrace_order`, `lifecycle` and `decoder_edges` and any available upstream tests. With local data, `game_scene` checks fractional motion, camera movement, slot reuse, cuts and simulation independence in all three modes. `reference_video` compares 20,000 retraces per mode against the independent C renderer on the same command batches. Set `-DDAVE_REFERENCE_TESTS=OFF` for a standalone build. With SDL, it also enables title comparisons and a simulated keyboard session with focus loss, menu pause, filter changes, mute, interpolation and readback of a synthetic HD tile. The reference executable runs on local copies under the build tree. Its title starts with flame zero, and the comparison corrects that. The original counts the flames in a register that it never sets (DI at CS:08B9). Only unpacking the CGA or VGA graphics changes it, and that leaves it two frames further on than EGA. After a change of adapter in F2, DOS can keep the old start. The client always takes the start of the current adapter.
 
-The optional DOS tests require Python 3.10+ and local VGA captures from `dave_recon/tools/oracle.py` with the scenario script, draw log, frame hashes and retraces. Set any subset of the four paths. The complete campaign capture also needs the resulting `game/DSCORES.DAV`. The tests read the captures offline.
+The optional DOS tests require Python 3.10+ and local VGA captures from `dave_recon/tools/oracle.py` with the scenario script, draw log, frame hashes and retraces. Set any subset of the six paths. The complete campaign capture also needs the resulting `game/DSCORES.DAV`. The tests read the captures offline.
 
 ```powershell
 $oracle = './build/original/build/oracle'
-cmake -S . -B build -DDAVE_LEVEL1=./build/original/level1/run1 "-DDAVE_ROUTE_123=$oracle/levels_1_to_3/run1" "-DDAVE_ROUTE_5=$oracle/warp_zone_level5/run1" "-DDAVE_CAMPAIGN=./build/route/verified"
+cmake -S . -B build -DDAVE_LEVEL1=./build/original/level1/run1 "-DDAVE_ROUTE_123=$oracle/levels_1_to_3/run1" "-DDAVE_ROUTE_5=$oracle/warp_zone_level5/run1" "-DDAVE_CAMPAIGN=./build/route/verified" "-DDAVE_FAILED_WARP=./build/route/failed_warp" "-DDAVE_HIDDEN_TROPHY=./build/route/hidden_trophy"
 cmake --build build -j6
 ctest --test-dir build -R "dos_|logic_|sdl_pages" -V
 $env:SDL_VIDEO_DRIVER='dummy'
@@ -73,8 +73,12 @@ With `DAVE_LEVEL1` and SDL, `presentation_independence` compares state, timing a
 | levels_1_to_3 | 5,213 | 5,212 | 15,570 | 7,406 | 685 | 11,350 |
 | warp_zone_level5 | 14,181 | 14,180 | 42,632 | 17,859 | 2,943 | 20,300 |
 | campaign | 33,542 | 33,541 | 133,178 | 40,896 | 9,606 | 53,550 |
+| hidden_trophy | 16,277 | 16,276 | 54,925 | 20,015 | 3,684 | 22,200 |
+| failed_warp (logic only) | 18,518 | | | 23,024 | 4,997 | 25,950 |
 
 The campaign uses a single VGA session from a clean score table, with keyboard input only. It visits the level 5 warp, returns, collects all ten trophies, wins with three lives left, accepts empty initials with Enter and returns to the title. The tests compare the 45 saved bytes. The first tick precedes graphics initialization, so only the native clear is checked there. The run has 11 palette snapshots and 40,897 scene comparisons. With `DAVE_HD_PACK`, the same route also checked 9,773,908 interpolated part selections for 8× replacements, including the explosion clip. Sound checks cover the requests and waits, not waveform identity.
+
+The last two captures follow the campaign and then leave it. `hidden_trophy` flies round the left edge of level 5. `failed_warp` leaves level 6 through its ceiling. Its pictures also match, except for the frame in which four animated tiles of level -1 start.
 
 The separate page test seeds doors, warp entrances and score states to exercise all ten transitions, four warp entrances, the ending and initials. Starting separately in each of the ten maps, it also compares every retrace of a 240-step movement, jump and fire script in CGA, EGA and VGA. It compares native pixels, then checks logical submissions with generated 2× page replacements. The TSV lists observed image stems, logical dimensions and submission counts. It does not enumerate unvisited poses. The Escape test visits all four cursor frames. `sdl_default_picture` reuses these scenarios and reads every pixel from the normal SDL picture draw at 320×240, before host controls. Title, play and DOS menus use the independent C renderer when available. The seeded scenarios use the classic indexed reference. SDL event tests cover two simultaneous fingers, cancellation, controller button combinations, removal during movement, focus loss and initials. Hardware input still needs a hands-on pass.
 

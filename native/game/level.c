@@ -13,9 +13,9 @@
  *  - level -1 (the failed warp, U-M1 item 1 / U-M3): its map, path, start and
  *    monsters are the bytes in front of the original tables. Dave arrives
  *    neither alive nor dead. The game runs on without him until the 16-bit
- *    death timer wraps after a quarter of an hour and takes a life. Of its
- *    map 31 bytes are variables of the running program. They keep their
- *    initial value here.
+ *    death timer wraps after a quarter of an hour and takes a life. About
+ *    thirty bytes of this map are variables of the running program. They
+ *    keep their initial value here.
  *  - wait_for_input animates the level tiles 20 times per blink, so the
  *    animation state after it depends on when the input came.
  */

@@ -90,7 +90,7 @@ static void collect(struct game *g, const struct pickup *pickup, int offset,
     }
 }
 
-void pick_up_items(struct game *g, const struct resources *r, struct frame_output *out)
+void pick_up_items(struct game *g, struct frame_output *out)
 {
     if (!(g->dave.state & DAVE_ALIVE) || g->dave.y <= 16 || g->dave.y >= 0xA6)
         return;
