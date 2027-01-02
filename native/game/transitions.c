@@ -228,18 +228,11 @@ void level_complete(struct game *g, const struct resources *r, struct frame_inpu
     }
     out_draw(out, DRAW_TEXT_XOR, -1, 0, 0, 0);
     out_draw(out, DRAW_TEXT_CURSOR, 6, 7, -1, 0);
-    int msg = -1;                       /* uninitialised in the original; levels 0..9 set it */
-    int digit = 0;
-    if (g->level.index < 8) {
-        msg = TEXT_GOOD_WORK;
-        digit = 9 - g->level.index;
+    if (g->level.in_warp_zone == 0) {
+        const int left = LAST_LEVEL - g->level.index;
+        out_draw(out, DRAW_PRINT_STRING, left > 1 ? TEXT_GOOD_WORK : left == 1 ? TEXT_LAST_LEVEL : TEXT_FINISHED,
+                 left > 1 ? left : 0, 0, 0);
     }
-    if (g->level.index == 8)
-        msg = TEXT_LAST_LEVEL;
-    if (g->level.index == LAST_LEVEL)
-        msg = TEXT_FINISHED;
-    if (g->level.in_warp_zone == 0 && msg >= 0)
-        out_draw(out, DRAW_PRINT_STRING, msg, digit, 0, 0);
     out_draw(out, DRAW_TEXT_XOR, 0, 0, 0, 0);
 
     /* Dave walks right across the corridor, 2 px per 3 retraces */

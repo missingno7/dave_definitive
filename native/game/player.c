@@ -709,10 +709,8 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
     case DIR_NW:
         consume_dir(d);
         t = attr(g, r, 2, 0) | attr(g, r, 11, 0);
-        if (t & ATTR_SOLID) {  /* Vertical flight tests the bit, even on a spilled attribute. */
-            d->state = (uint16_t)((d->state & 0xFE) | DAVE_JETPACK);   /* (no change) */
+        if (t & ATTR_SOLID)     /* the bit: beside the map attributes have others, too */
             break;
-        }
         if (t == ATTR_DEADLY) {
             dave_sound(g, out, SND_DEATH);
             kill_dave(g);
@@ -725,10 +723,8 @@ static void fly(struct game *g, const struct resources *r, struct frame_output *
     case DIR_S:
         consume_dir(d);
         t = attr(g, r, 2, 16) | attr(g, r, 11, 16);
-        if (t & ATTR_SOLID) {
-            d->state = (uint16_t)((d->state & 0xFE) | DAVE_JETPACK);
+        if (t & ATTR_SOLID)
             break;
-        }
         if (t == ATTR_DEADLY) {
             dave_sound(g, out, SND_DEATH);
             kill_dave(g);
@@ -808,9 +804,7 @@ void player_move(struct game *g, const struct resources *r, struct frame_output 
     /* movement throttle (U-G2): walk every 3rd call, jump/climb every 2nd,
      * fall and jetpack every call */
     d->move_throttle--;
-    const int interval = player_move_interval(d);
-    if ((interval > 1 && d->move_throttle > 3 - interval) ||
-        (d->move_throttle > 3 && (d->state & DAVE_FALL))) {
+    if (d->move_throttle > 3 - player_move_interval(d)) {
         SEQ_WAIT(2);
         SEQ_DONE();
     }

@@ -212,7 +212,7 @@ struct frame_output {
 
 static inline void out_draw(struct frame_output *o, uint8_t op, int a, int b, int c, int d)
 {
-    if (o && o->n_draws < OUTPUT_MAX_DRAWS) {
+    if (o->n_draws < OUTPUT_MAX_DRAWS) {
         struct draw_cmd *cmd = &o->draws[o->n_draws++];
         cmd->op = op;
         cmd->a = (int16_t)a; cmd->b = (int16_t)b; cmd->c = (int16_t)c; cmd->d = (int16_t)d;
@@ -221,7 +221,7 @@ static inline void out_draw(struct frame_output *o, uint8_t op, int a, int b, in
 
 static inline void out_sound_at(struct frame_output *o, int n, DefSoundOrigin origin)
 {
-    if (o && o->n_sounds < OUTPUT_MAX_SOUNDS) {
+    if (o->n_sounds < OUTPUT_MAX_SOUNDS) {
         o->sources[o->n_sounds] = origin;
         o->sounds[o->n_sounds++] = (int16_t)n;
     }
@@ -254,7 +254,7 @@ static inline void out_level_view(struct frame_output *o, const struct game *g)
     /* Level -1 is drawn from the word in front of the original's table of
      * record offsets: level 8 from row 2, column 89. */
     const int map = (g->level.index >= 0 ? level_start(g) : LEVEL_RECORD_BYTES + 0x2421) + LEVEL_PATH_BYTES;
-    if (o && o->n_draws < OUTPUT_MAX_DRAWS && o->n_views < OUTPUT_MAX_VIEWS) {
+    if (o->n_draws < OUTPUT_MAX_DRAWS && o->n_views < OUTPUT_MAX_VIEWS) {
         unsigned slot = o->n_views++;
         out_draw(o, DRAW_LEVEL_VIEW, g->level.index, g->level.scroll_x, (int)slot, 0);
         if (g->level.scroll_x < 0 || g->level.scroll_x > LEVEL_COLS - VIEW_COLUMNS)
@@ -267,7 +267,7 @@ static inline void out_level_view(struct frame_output *o, const struct game *g)
 
 static inline void out_hiscore_row(struct frame_output *o, const struct game *g, int row)
 {
-    if (o && o->n_draws < OUTPUT_MAX_DRAWS && o->n_score_rows < OUTPUT_MAX_SCORE_ROWS) {
+    if (o->n_draws < OUTPUT_MAX_DRAWS && o->n_score_rows < OUTPUT_MAX_SCORE_ROWS) {
         unsigned slot = o->n_score_rows++;
         out_draw(o, DRAW_HISCORE_ROW, row, 0, (int)slot, 0);
         o->score_rows[slot] = g->score_file[row];

@@ -35,7 +35,7 @@ void shot_spawn(struct game *g, const struct resources *r, int16_t x, int16_t y,
         if (s->active != 0)
             continue;
         s->active = 1;
-        if (out) out->spawned_shots |= (uint8_t)(1u << i);
+        out->spawned_shots |= (uint8_t)(1u << i);
         s->x = x;
         s->y = y;
         s->owner = owner;

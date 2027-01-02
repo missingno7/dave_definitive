@@ -31,7 +31,7 @@ void game_init(struct game *g, const struct resources *r, const uint8_t *image,
                struct frame_output *out)
 {
     static const uint8_t default_record[9] = {1,0,0,1,0,0,'J','O','N'};
-    if (out) memset(out, 0, sizeof *out);
+    memset(out, 0, sizeof *out);
     memset(g, 0, sizeof *g);
     g->rng_seed = 1;                 /* Borland runtime's initial seed */
     g->buttons.fire_repeat = g->buttons.jetpack_repeat = 30;
@@ -39,7 +39,7 @@ void game_init(struct game *g, const struct resources *r, const uint8_t *image,
     init_game_state(g, out);
     for (int i = 0; i < SCORE_ENTRIES; i++)
         memcpy(&g->score_file[i], image ? image + 9 * i : default_record, sizeof default_record);
-    if (out && !image) out->scores_dirty = 1;
+    out->scores_dirty = !image;
     g->mode = MODE_TITLE;           /* main's first outer-loop assignment */
 }
 

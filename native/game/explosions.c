@@ -13,7 +13,7 @@ void spawn_explosion(struct game *g, int16_t x, int16_t y, struct frame_output *
             continue;
         *e = (struct explosion){.active = 1, .x = x, .y = y, .life = EXPLOSION_LIFE,
                                  .anim = EXPLOSION_FRAME_TICKS};
-        if (out) out->spawned_explosions |= (uint8_t)(1u << i);
+        out->spawned_explosions |= (uint8_t)(1u << i);
         out_draw(out, DRAW_XOR_SPRITE, x, y, SPRITE_EXPLOSION, 0);
         return;
     }

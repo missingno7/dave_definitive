@@ -10,7 +10,7 @@
  *    snaps with & 0xF0; climbing and the jetpack use plain int y.
  *  - Movement throttle (U-G2, "g_death_pause"): decremented every alive
  *    call, reloaded with 3 after a move: walk every 3rd, jump/climb every
- *    2nd, fall/jetpack every call (the fall test `> 3` can never hold).
+ *    2nd, fall/jetpack every call.
  *  - Branch order 0x04, 0x08, 0x10, 0x02, 0x01, 0x40: several movement bits
  *    may be set at once (a ladder grabbed on a jump's last step sets 0x02
  *    and 0x08) and only the first branch runs (U-G9 a).
@@ -22,9 +22,8 @@
  *    nothing at all; the jetpack's sideways probe treats 3 as free.
  *  - Fire / jetpack act when their counter reaches 0: on the release tick,
  *    or after 30 held calls (signed 8-bit counters, U-G9 b).
- *  - Ladder probes accept rows 10 and 11, which spill into the drawing
- *    stride table. See level_probe.c.
- *  - The 16-bit death timer wraps through -1 if it was never armed.
+ *  - The 16-bit death timer wraps through -1 if it was never armed. That
+ *    happens on level -1, where Dave is not alive without having died.
  */
 #ifndef DAVE_PLAYER_H
 #define DAVE_PLAYER_H
