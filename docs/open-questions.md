@@ -4,10 +4,15 @@ References such as U-M3 are entries of the reconstruction's `docs/UNDERSTANDING_
 
 ## Open
 
-- **Level -1 (U-M3).** About thirty bytes of its map and path are variables of the DOS program: the speaker driver, the unpacker's work words and addresses that depend on where DOS loaded the game. The port keeps their initial values. Four animated tiles therefore start with another frame, and far off the screen the monsters drift apart. Once the death timer has given Dave back after 15 minutes, the ground in rows 0 and 1 could differ, too. A DOS run of 22 minutes, two deaths and the restart with F3 showed no such case. Missing: a run with another DOS memory layout that walks those rows.
+- **Level -1 (U-M3).** About thirty bytes of its map and path are variables of the DOS program: the speaker driver, the unpacker's work words and addresses that depend on where DOS loaded the game. The port keeps their initial values. Far off the screen the monsters therefore drift apart. Once the death timer has given Dave back after 15 minutes, the ground in rows 0 and 1 could differ, too. A DOS run of 22 minutes, two deaths and the restart with F3 showed no such case. Missing: a run with another DOS memory layout that walks those rows.
 - **Level -1 in EGA and CGA.** The picture was compared with DOS only in VGA. On EGA the numbers past the 53 tiles are drawn black, because the tile cache ends there and nothing in the program writes behind it. Missing: a DOS capture of the warp in both modes.
 - **Computation time (U-P1).** The port waits exactly the retraces that the program asks for. A slow PC misses more of them while it draws, for example 31 instead of 16 in a CGA scroll. Missing: a timing model of such a PC. The VGA captures contain no case.
 - **Speaker and devices.** Requests, waits and tone periods are compared, the sound of a real speaker is not. DOS mouse and joysticks are not offered, and the control panel shows them as missing. Gamepads press the bound keys.
+
+## Small differences that stay
+
+- After a change of adapter in F2, DOS can keep the first title flame of the old adapter. The port always takes the one of the current adapter.
+- On level -1 four animated tiles start with another frame, because DOS reads the start from its own memory.
 
 ## Faults of the original that are kept
 

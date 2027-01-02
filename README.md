@@ -4,7 +4,7 @@
 2. You can also put `DAVE.EXE` and `EGADAVE.DAV` in `game_data` beside the program.
 3. Start the program and choose your game folder if prompted.
 
-An unofficial native port of **Dangerous Dave** for DOS, built on [Definitive Engine](https://github.com/missingno7/definitive_engine). Play with the original CGA, EGA or VGA graphics, or switch to [Aqueduct HD](art/README.md) for illustrated VGA artwork and smooth motion. Both use the same game rules and timing.
+An unofficial native port of **Dangerous Dave** for DOS, built on [Definitive Engine](https://github.com/missingno7/definitive_engine). Play with the original CGA, EGA or VGA graphics, or switch to [Aqueduct HD](art/README.md) for illustrated artwork. Smooth motion and light work with both. The rules and the timing stay the same.
 
 Press **Space** on the title screen, then move to begin.
 The packed and the unpacked `DAVE.EXE` both work.
@@ -18,7 +18,7 @@ The packed and the unpacked `DAVE.EXE` both work.
 | F10 / F12 | System menu / Picture settings |
 | F11 / Alt+Enter | Fullscreen |
 
-Use **F10** and select Picture to switch artwork and interpolation independently. See [controls and settings](docs/DEVELOPMENT.md#controls-and-settings) for gamepad and touch input.
+Use **F10** and select Picture to switch artwork, interpolation and lighting independently. All three start off. See [controls and settings](docs/DEVELOPMENT.md#controls-and-settings) for gamepad and touch input.
 
 ## Build from source
 
@@ -32,11 +32,11 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The Windows player build is in `latest/`. For Aqueduct HD, put the optional pack in `hd` beside the program and enable Pack artwork in Picture. See the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
+The build puts the `light` folder beside the program. Lighting needs it, so keep them together. For Aqueduct HD, put the optional pack in `hd` beside the program and enable Pack artwork in Picture. See the [artwork instructions](art/README.md). The [development guide](docs/DEVELOPMENT.md) covers custom paths, headless builds, packaging and verification.
 
 ## Preview status
 
-One continuous keyboard run matched the DOS VGA game through all ten levels, the level 5 warp, the ending and high-score entry. It finished with 53,550 points and three lives. The [verification results](docs/DEVELOPMENT.md) cover that route, including the original image at each gameplay tick. Full CGA and EGA runs and sample-accurate sound remain unverified.
+One continuous keyboard run matched the DOS VGA game through all ten levels, the level 5 warp, the ending and high-score entry. It finished with 53,550 points and three lives. The [verification results](docs/DEVELOPMENT.md#verification) cover that route, including the original image at each gameplay tick. [Fidelity notes](docs/open-questions.md) list what is still open.
 
 ## License
 

@@ -1,8 +1,8 @@
 # Dave's catalog
 
 `--export-pack DIR` writes a private catalog and a view of the title and
-each level in CGA, EGA and VGA. It uses the original presenter. Native tiles
-still supply the looks for doors and pickups. The animated tile tables give
+each level in CGA, EGA and VGA. It uses the original presenter. Tiles
+supply the looks for doors and pickups. The animated tile tables give
 fire, plasma, water and the trophy their ordered cels. The same decoded tables
 supply the title and monster cels. Dave's movement state, selected drawing
 pose, gun and fuel are separate facts. The monster publication carries the
