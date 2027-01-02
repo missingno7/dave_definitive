@@ -62,11 +62,9 @@ struct level_rules {
  * segment 0x0B31, codec tools/demos.py): u32 count, u32 offsets[count], then
  * per demo the start level byte and the input stream. */
 #define DEMO_BANK_BYTES 4368
-/* What a demo position past the bank reads (U-M1 item 4: the out-of-range
- * demo choice starts at 0x2002 and plays on from there): the load-module
- * bytes that follow the bank, i.e. the start of the CGA tileset segment,
- * which the game never modifies. Deterministic constant data (D4). */
-#define DEMO_OVERRUN_BYTES 0x3000
+/* The random choice can also be one past the last demo. That stream lies in
+ * the CGA tileset behind the bank and ends at 0x25D6. */
+#define DEMO_BYTES 0x25D7
 
 struct resources {
     struct level_record levels[LEVEL_COUNT];
@@ -76,8 +74,7 @@ struct resources {
     struct tile_cycle tile_cycles[ANIMATED_TILE_KINDS];
     uint16_t collision[TILE_BYTE_COUNT]; /* spill reads can use bits beyond the normal attributes */
     uint8_t climbable[TILE_BYTE_COUNT];
-    uint8_t demos[DEMO_BANK_BYTES];   /* demo bank, byte image */
-    uint8_t demo_overrun[DEMO_OVERRUN_BYTES];   /* the bytes after it (see above) */
+    uint8_t demos[DEMO_BYTES];
 };
 
 static inline const struct level_rules *rules_for_level(const struct resources *r, int index)

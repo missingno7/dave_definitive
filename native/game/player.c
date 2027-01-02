@@ -235,9 +235,6 @@ static int prev_dir_is_right(const struct player *d)
 
 /* ---- process_input ------------------------------------------------------- */
 
-/* `signed char >> 6`: arithmetic shift written out (floor division). */
-static int16_t shift_right_6(int b) { return (int16_t)(b >= 0 ? b / 64 : -((-b + 63) / 64)); }
-
 void player_process_input(struct game *g, const struct resources *r,
                                        const struct frame_input *in, struct frame_output *out)
 {
@@ -258,7 +255,7 @@ void player_process_input(struct game *g, const struct resources *r,
             } else {
                 dir = (int16_t)(b & 0xF);
                 fire = (int16_t)((b >> 7) & 1);
-                jump = shift_right_6(b);    /* -1 / -2 when the fire bit is set */
+                jump = (int16_t)((b >> 6) & 1);
                 g->demo.pos++;
             }
         } else {

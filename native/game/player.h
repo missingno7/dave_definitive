@@ -20,8 +20,6 @@
  *  - A walk step that starts a fall still animates and moves 2 px more.
  *  - The fall's landing probe ORs two attributes: 3 (solid + deadly) does
  *    nothing at all; the jetpack's sideways probe treats 3 as free.
- *  - Demo bytes are signed: the jump button is `byte >> 6`, so a byte with
- *    the fire bit set gives -1 / -2 and leaves the jetpack counter alone.
  *  - Fire / jetpack act when their counter reaches 0: on the release tick,
  *    or after 30 held calls (signed 8-bit counters, U-G9 b).
  *  - Ladder probes accept rows 10 and 11, which spill into the drawing

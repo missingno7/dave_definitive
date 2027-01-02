@@ -78,13 +78,29 @@ void check_decoder_edges() {
     rule_image[word + 1] = 1;
     data_layout layout{};
     layout.far[0] = {4096, 4096 + DEMO_BANK_BYTES};
-    layout.far[1] = {16384, 16384 + DEMO_OVERRUN_BYTES};
+    layout.far[1] = {4096 + DEMO_BANK_BYTES, 4096 + DEMO_BYTES};
     layout.levels_offset = 32768;
     resources rules{};
     if (!data_load_game_from_image(rule_image.data(), rule_image.size(), &layout, &rules, error, sizeof error))
         throw std::runtime_error(error);
     if (rules.collision[uint8_t(spilled_tile)] != 0x101)
         throw std::runtime_error("Collision decoder lost bits from the word beside the table");
+}
+
+void check_demo_streams(const resources& rules) {
+    const auto& bytes = rules.demos;
+    const unsigned count = bytes[0];
+    // The random choice includes the word behind the last demo.
+    for (unsigned demo = 0; demo <= count; ++demo) {
+        const auto limit = demo == count ? DEMO_BYTES : DEMO_BANK_BYTES;
+        int position = bytes[4 * demo + 4] | bytes[4 * demo + 5] << 8;
+        if (position >= limit || bytes[position++] >= LEVEL_COUNT)
+            throw std::runtime_error("Invalid demo start");
+        while (position < limit && bytes[position] != '0')
+            position += bytes[position] == ' ' ? 2 : 1;
+        if (position >= limit)
+            throw std::runtime_error("A demo runs past its data");
+    }
 }
 }
 
@@ -108,6 +124,7 @@ int main(int argc, char** argv) try {
     if (!std::equal(raw.begin(), raw.end(), first.data.unpacked_exe,
                     first.data.unpacked_exe + first.data.unpacked_exe_size) || raw_ega != ega)
         throw std::runtime_error("The original editions decode to different inputs");
+    check_demo_streams(first.data.game);
     raw.back() ^= 1;
     if (data_load_all(raw.data(), raw.size(), raw_ega.data(), raw_ega.size(), &corrupt.data, error, sizeof error))
         throw std::runtime_error("Accepted a changed load image");

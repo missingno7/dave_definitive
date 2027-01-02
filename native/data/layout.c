@@ -7,8 +7,6 @@
 #define FIXED_DGROUP_PARAGRAPH 0x254Du
 #define LEVEL_RECORDS LEVEL_COUNT
 #define LEVEL_RECORD_SIZE LEVEL_RECORD_BYTES
-#define DEMO_BANK_SIZE DEMO_BANK_BYTES
-#define DEMO_OVERRUN_SIZE DEMO_OVERRUN_BYTES
 
 static int has_relocation(const uint8_t *exe, size_t exe_size, size_t site)
 {
@@ -383,15 +381,11 @@ int data_load_game_from_image(const uint8_t *exe, size_t exe_size,
                               struct resources *resources,
                               char *error, size_t error_size)
 {
-    size_t demos_size;
-    size_t cga_size;
     if (layout == NULL || resources == NULL || exe == NULL) {
         data_set_error(error, error_size, "invalid game-resource destination");
         return 0;
     }
-    demos_size = layout->far[0].end - layout->far[0].start;
-    cga_size = layout->far[1].end - layout->far[1].start;
-    if (demos_size < DEMO_BANK_SIZE || cga_size < DEMO_OVERRUN_SIZE ||
+    if (layout->far[1].end - layout->far[0].start < DEMO_BYTES ||
         layout->levels_offset > exe_size ||
         exe_size - layout->levels_offset < LEVEL_RECORDS * LEVEL_RECORD_SIZE) {
         data_set_error(error, error_size, "game resource segment is smaller than its native buffer");
@@ -400,8 +394,7 @@ int data_load_game_from_image(const uint8_t *exe, size_t exe_size,
     memset(resources, 0, sizeof(*resources));
     memcpy(resources->levels, exe + layout->levels_offset,
            LEVEL_RECORDS * LEVEL_RECORD_SIZE);
-    memcpy(resources->demos, exe + layout->far[0].start, DEMO_BANK_SIZE);
-    memcpy(resources->demo_overrun, exe + layout->far[1].start, DEMO_OVERRUN_SIZE);
+    memcpy(resources->demos, exe + layout->far[0].start, DEMO_BYTES);
 
     /* A flat probe can return a signed byte from a path or record trailer.
      * The original reads the words beside the two property tables in that

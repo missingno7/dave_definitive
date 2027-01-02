@@ -165,6 +165,20 @@ static void test_demo_seed(void) {
     }
 }
 
+static void test_pickup_as_the_demo_ends(void) {
+    reset_game();
+    game.mode = MODE_DEMO;
+    game.demo.pos = 10;
+    resources.demos[10] = '0';
+    game.level.backup[8][8] = 47;
+    step();
+    step();
+    CHECK(game.mode == MODE_SCORES && game.score == 100);
+    CHECK(game.level_maps[0][8][8] == 0 && game.level.backup[8][8] == 47);
+    load_level(&game, &resources, &output);
+    CHECK(game.level.backup[8][8] == 0);
+}
+
 static void test_actor_slot_limits(void) {
     reset_game();
     for (int i = 0; i < EXPLOSION_COUNT; ++i)
@@ -321,6 +335,7 @@ int main(void) {
     test_score_checks_life_before_clamping();
     test_animation_capacity_and_reload();
     test_demo_seed();
+    test_pickup_as_the_demo_ends();
     test_actor_slot_limits();
     test_long_scroll_script();
     test_scroll_limits();

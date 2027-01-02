@@ -13,9 +13,8 @@
  *  - the demo choice is `(long)rand() * count / 32767`: it is `count` (one
  *    past the table) when rand() returns 32767, i.e. for time() & 0xFFFF in
  *    {3501, 7002} (U-M1 item 4); the original then reads offsets[5] = the
- *    first word of demo 0 (0x2002) as the stream position, and the level
- *    byte at 0x2002 lies in the far segment after the bank (the CGA tileset):
- *    it is 2 in the supported edition;
+ *    first word of demo 0 (0x2002) as the stream position and plays the
+ *    CGA tileset behind the bank as a demo on level 3;
  *  - `time(NULL)` is an input (state-model D7): input time, Borland time_t;
  *    srand takes its low 16 bits;
  *  - handle_menu_key is polled every 6 retraces on the title, and every
@@ -29,17 +28,11 @@
 #define SCORES_RETRACES 1000
 #define TITLE_STEPS 200
 #define TITLE_RETRACES_PER_STEP 6
-/* offsets[5], read past the table (U-M1 item 4), is 0x2002: demo_byte reads it from resources.demo_overrun */
 
 /* *(char far *)(g_demo_data + pos): signed bytes of the bank */
 int8_t demo_byte(const struct resources *r, int32_t pos)
 {
-    if (pos >= 0 && pos < DEMO_BANK_BYTES)
-        return (int8_t)r->demos[pos];
-    if (pos >= DEMO_BANK_BYTES && pos < DEMO_BANK_BYTES + DEMO_OVERRUN_BYTES)
-        return (int8_t)r->demo_overrun[pos - DEMO_BANK_BYTES];   /* CGA tileset bytes (U-M1 item 4):
-                                                                    0x2002 holds 2 = level 3 */
-    return 0;   /* further: never reached (D4) */
+    return pos >= 0 && pos < DEMO_BYTES ? (int8_t)r->demos[pos] : '0';   /* every stream ends inside */
 }
 
 /* *(int far *)(g_demo_data + pos) */
@@ -100,22 +93,22 @@ void attract_mode(struct game *g, const struct resources *r, struct frame_input 
             SEQ_DONE();
         }
         g->mode++;                      /* falls through into the title */
-    }
-    if (g->mode != MODE_TITLE)
+    } else if (g->mode != MODE_TITLE) {
         SEQ_DONE();
+    }
 
     SEQ_CALL(51, redraw_screen(g, input, out));
-    /* DOS increments uninitialized DI here; keep the observed starting tile phase. */
-    s->j = input->settings && input->settings->video_mode != 2 ? 2 : 0;
     for (s->i = 0; s->i < TITLE_STEPS; s->i++) {
         for (s->k = 0; s->k < TITLE_RETRACES_PER_STEP; s->k++)
             SEQ_WAIT(2);
         SEQ_CALL(32, game_handle_menu(g, r, input, out));
         if (g->seq.quit) SEQ_DONE();
         out_draw(out, DRAW_PIC, 0x68, 0, PIC_TITLE_ANIM, s->i & 3);
-        s->j++;
-        out_draw(out, DRAW_TILE, 8, 7, (s->j & 3) + 6, 0);
-        out_draw(out, DRAW_TILE, 0xD, 9, (s->j & 3) + 6, 0);
+        /* The original never sets this counter. Loading the CGA and VGA
+         * graphics leaves the register two frames further on than EGA. */
+        const int flame = 6 + ((s->i + (out->visual_mode == 1 ? 1 : 3)) & 3);
+        out_draw(out, DRAW_TILE, 8, 7, flame, 0);
+        out_draw(out, DRAW_TILE, 0xD, 9, flame, 0);
         out->player_input_read = 1;
         if ((s->n = input->key || input->fire))
             break;
