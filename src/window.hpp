@@ -116,8 +116,8 @@ struct Window {
             return;
         const auto& file = session->state.score_file;
         if (session->out.scores_dirty &&
-            def::write_text_file_atomic(prefs / "DSCORES.DAV",
-                                        {reinterpret_cast<const char*>(file), sizeof file})
+            def::write_binary_file_atomic(prefs / "DSCORES.DAV",
+                                          {reinterpret_cast<const std::uint8_t*>(file), sizeof file})
                     .status != def::TextWriteStatus::Written)
             throw std::runtime_error("Cannot save scores");
     }

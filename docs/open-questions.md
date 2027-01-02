@@ -33,7 +33,3 @@ The evidence names are from the read-only reconstruction. Test names are CTest e
 - **Speaker clock (understood rule).** [sound.cpp](../native/present/sound.cpp) keeps the immediate interrupt in WaitSound, equal priority restarts, the terminator tick and the stale reload used by repeated pauses. See `lowlevel.asm`. The logical busy clock runs with output muted. `speaker_sound`, `sound_wait` and the campaign cover scheduling and requests. Physical speaker filtering and DOS interrupt jitter are outside the PCM comparison.
 
 - **Legacy devices (technical limit).** [lifecycle.c](../native/game/lifecycle.c) keeps keyboard reassignment and the original joystick calibration sequence. The SDL host supplies keyboard and mapped pad input. DOS analog devices are unavailable there. `native_steps` drives the calibration with logical samples and `sdl_interactive` checks modern inputs. Real DOS mouse and joystick timing still lacks a native hardware comparison.
-
-## Engine candidate
-
-[Window::save_scores](../src/window.hpp) and [Session::finish](../src/session.cpp) cast binary buffers to text views to use the engine's atomic file writer. A `write_bytes_atomic(path, std::span<const std::byte>)` entry using the same result and backend would let the game pass those buffers directly. Verify a second game needs it before moving the calls.

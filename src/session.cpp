@@ -120,9 +120,7 @@ void Session::colors(std::span<def::Color> destination) const {
 
 void Session::finish(const Options& opt) const {
     if (!opt.dump.empty() &&
-        def::write_text_file_atomic(opt.dump,
-                                    {reinterpret_cast<const char*>(screen.pixels), sizeof screen.pixels})
-                .status != def::TextWriteStatus::Written)
+        def::write_binary_file_atomic(opt.dump, screen.pixels).status != def::TextWriteStatus::Written)
         throw std::runtime_error("Cannot write frame");
     std::printf("Retraces %llu, mode %u, level %d, position %d,%d\n", static_cast<unsigned long long>(steps),
                 unsigned(config.video_mode), state.level.index + 1, state.dave.x, state.dave.y);
